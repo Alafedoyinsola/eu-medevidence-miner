@@ -3,8 +3,7 @@ kind: miner
 slug: euromed-evidence
 protocol: generic
 name: EuroMed Evidence (EU/UK trial registers, EMA vs FDA product information)
-# Replace with your deployment's public HTTPS URL before registering.
-base_url: https://YOUR-DEPLOYMENT.example.com
+base_url: https://euromed-evidence.onrender.com
 description: >-
   European clinical evidence read live from the official registers at request
   time, for research and comparison (not prescribing advice). Trials: the EU
