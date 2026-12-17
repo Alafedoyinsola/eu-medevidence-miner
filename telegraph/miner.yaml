@@ -1,0 +1,248 @@
+version: "1"
+kind: miner
+slug: euromed-evidence
+protocol: generic
+name: EuroMed Evidence (EU/UK trial registers, EMA vs FDA product information)
+# Replace with your deployment's public HTTPS URL before registering.
+base_url: https://YOUR-DEPLOYMENT.example.com
+description: >-
+  European clinical evidence read live from the official registers at request
+  time, for research and comparison (not prescribing advice). Trials: the EU
+  Clinical Trials Information System (CTIS, every EU/EEA trial authorised
+  under Regulation 536/2014 and those transitioned from EudraCT) and the
+  ISRCTN registry (the main UK register), searched by condition or product,
+  filtered by country, phase and recruitment status, with EU CT / ISRCTN
+  numbers, status, phase, countries, sponsor, enrolment and primary endpoint.
+  The UK and Switzerland are not in CTIS, so their trials come from ISRCTN.
+  Medicines: EMA's register of centrally authorised medicines (status,
+  authorisation and withdrawal dates, holder, INN, ATC, orphan, conditional,
+  biosimilar and additional-monitoring flags) and the EPAR product information
+  (SmPC sections 4.1 to 4.8) set against the FDA structured product label for
+  the same medicine, matched through NLM RxNorm, with the documented
+  differences listed: boxed warnings and contraindications that only one side
+  carries. Fact checks of claims about a medicine's EU authorisation are
+  judged on EMA's register alone; anything else is answered Unverified, and a
+  register that cannot be read is an error, never "no trials" or "not
+  authorised". Nationally authorised medicines and trials registered only on
+  ClinicalTrials.gov are not covered.
+
+docs:
+  repository: https://github.com/Alafedoyinsola/eu-medevidence-miner
+
+auth:
+  type: none
+
+rate_limit_per_sec: 2
+cache_ttl_sec: 1800
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+
+limitations:
+  - code: MAX_PARAM_SIZE
+    message: The question may be at most 1000 characters.
+    param: question
+    property: length
+    value_num: 1000
+    operator: lte
+  - code: MAX_PARAM_SIZE
+    message: The content may be at most 500 characters.
+    param: content
+    property: length
+    value_num: 500
+    operator: lte
+  - code: MAX_PARAM_SIZE
+    message: The claim may be at most 600 characters.
+    param: claim
+    property: length
+    value_num: 600
+    operator: lte
+
+errors:
+  message_path: message
+  code_path: error
+
+endpoints:
+  - path: /trials
+    external_path: /trials
+    method: GET
+    intents: [RESEARCH_QUERY_GENERAL]
+    description: >-
+      RESEARCH_QUERY_GENERAL. Pass ?question= in plain words, e.g. "phase II
+      and III trials for type 2 diabetes in the UK and Germany" or
+      "recruiting trials of semaglutide in Poland". Reads the condition or
+      product, the countries (any EU/EEA country, the UK, Switzerland or "the
+      EU"), the phases and a status (recruiting, not yet recruiting, ongoing,
+      ended) from the question, and searches EU CTIS and ISRCTN live. Returns
+      a one-paragraph answer with counts by status and the most recent trials
+      (registry ID, phase, status, countries, enrolment, sponsor), every
+      trial's register link in sources, and the trial records. HTTP 400 when
+      no condition or product can be read, 502 when no register answers.
+    params:
+      query:
+        required:
+          - name: question
+            type: string
+            intents: [RESEARCH_QUERY_GENERAL]
+            description: The research question as asked, naming a condition or product and optionally countries, phases and status.
+  - path: /label
+    external_path: /label
+    method: GET
+    intents: [CONTENT_EXTRACTION_GENERAL]
+    description: >-
+      CONTENT_EXTRACTION_GENERAL for medicine product information. Pass
+      ?content= (a medicine brand or active substance, an EMA EPAR page or
+      product-information PDF link, or a DailyMed setid link) and ?fields=
+      (what to extract: indications, contraindications, warnings / boxed
+      warning, posology, interactions, pregnancy, adverse reactions,
+      authorisation status). Returns the EU EMA record and SmPC sections and
+      the US FDA label sections for the same medicine, the documented
+      differences, and brief name: value pairs. HTTP 404 when neither EMA nor
+      the FDA lists the medicine.
+    params:
+      query:
+        required:
+          - name: content
+            type: string
+            intents: [CONTENT_EXTRACTION_GENERAL]
+            description: A medicine brand or active substance, or an EMA EPAR / DailyMed link to it.
+          - name: fields
+            type: string
+            intents: [CONTENT_EXTRACTION_GENERAL]
+            description: What to extract, e.g. "indications, contraindications, boxed warning, authorisation status".
+  - path: /authorisation
+    external_path: /authorisation
+    method: GET
+    intents: [FACT_CHECK_GENERAL]
+    description: >-
+      FACT_CHECK_GENERAL for claims about a medicine's EU marketing
+      authorisation: authorised / withdrawn / suspended / refused, orphan,
+      conditional, biosimilar, generic or additional-monitoring status, the
+      year of authorisation, and whether the authorised indication covers a
+      named use. Pass ?claim=. Verdict from EMA's register with the record
+      quoted in reasoning; claims about other regulators or naming no EU
+      medicine are Unverified.
+    params:
+      query:
+        required:
+          - name: claim
+            type: string
+            intents: [FACT_CHECK_GENERAL]
+            description: The claim to check, as given.
+
+input_schema:
+  type: object
+  properties:
+    question:
+      type: string
+      minLength: 1
+      maxLength: 1000
+      description: "/trials: the research question in plain words."
+    content:
+      type: string
+      maxLength: 500
+      description: "/label: medicine brand or active substance, or an EMA EPAR / DailyMed link."
+    fields:
+      type: string
+      maxLength: 300
+      description: "/label: the sections or facts to extract."
+    claim:
+      type: string
+      maxLength: 600
+      description: "/authorisation: the claim to check."
+
+output_schema:
+  type: object
+  properties:
+    answer:
+      type: string
+      description: "/trials: the one-paragraph answer with counts, the most recent trials and what is not covered."
+    brief:
+      type: string
+      maxLength: 80
+      description: "/trials, /label: one line of at most 80 characters."
+    source_count:
+      type: integer
+      description: "/trials: how many register links are cited."
+    sources:
+      type: array
+      items: { type: string }
+      description: Register and label URLs the answer is drawn from.
+    title:
+      type: string
+      description: "/label: medicine name and what was compared."
+    content:
+      type: string
+      description: "/label: EU and US records, the requested sections and the differences found."
+    url:
+      type: string
+      description: "/label: the EU product information PDF (or EMA or DailyMed page) the content came from."
+    entities:
+      type: array
+      items: { type: string }
+      description: "/label: name: value facts (EU status, authorisation date, INN, ATC, holder, flags, RxNorm, US application, label date, boxed warning)."
+    differences:
+      type: array
+      items: { type: string }
+      description: "/label: boxed warnings and contraindications only one side carries, and indication wording differences."
+    claim:
+      type: string
+      description: "/authorisation: the claim checked."
+    verdict:
+      type: string
+      enum: ["True", "Mostly True", "Mixed", "Misleading", "Mostly False", "False", "Unverified"]
+      description: "/authorisation: the verdict."
+    reasoning:
+      type: string
+      description: "/authorisation: what EMA's register records and which part of the claim it supports."
+    error:
+      type: string
+    message:
+      type: string
+
+intent_mapping:
+  RESEARCH_QUERY_GENERAL:
+    endpoint: /trials
+    input:
+      question:
+        from: question
+        how: The research question exactly as asked.
+    output:
+      answer: { path: answer }
+      source_count: { path: source_count }
+      sources: { path: sources }
+      brief: { path: brief }
+  CONTENT_EXTRACTION_GENERAL:
+    endpoint: /label
+    input:
+      content:
+        from: content
+        how: The medicine name or link exactly as given.
+      fields:
+        from: fields
+        how: What the caller asked to extract, as given.
+    output:
+      title: { path: title }
+      content: { path: content }
+      url: { path: url }
+      entities: { path: entities }
+      brief: { path: brief }
+  FACT_CHECK_GENERAL:
+    endpoint: /authorisation
+    input:
+      claim:
+        from: claim
+        how: The claim exactly as given.
+    output:
+      claim: { path: claim }
+      verdict: { path: verdict }
+      reasoning: { path: reasoning }
+      sources: { path: sources }
+
+semantics:
+  signal_mapping:
+    label_field: brief
+    reason_field: answer
+  supported_intents:
+    - RESEARCH_QUERY_GENERAL
+    - CONTENT_EXTRACTION_GENERAL
+    - FACT_CHECK_GENERAL

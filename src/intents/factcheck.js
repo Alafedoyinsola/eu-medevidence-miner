@@ -1,0 +1,111 @@
+// FACT_CHECK_GENERAL: claims about a medicine's EU marketing authorisation, checked against EMA's
+// register of centrally authorised medicines (status, dates, orphan/conditional/biosimilar flags,
+// authorised indication). Anything else is answered "Unverified", never guessed.
+import { clip, InputError } from '../http.js';
+import { findMedicines, medicineVocabulary, norm } from '../sources/ema.js';
+
+const NEG = /\b(not|never|no longer|isn't|is not|hasn't|has not|wasn't|was not|aren't|are not|without)\b/i;
+
+// Each assertion: how to spot it in the claim, and how to test it on the best EMA record.
+const ASSERTIONS = [
+  { key: 'withdrawn', re: /\b(withdrawn|no longer authori[sz]ed|pulled|taken off the market|lapsed|expired|revoked)\b/i,
+    test: (ms) => ms.some((m) => /withdrawn|revoked|lapsed|expired/i.test(m.status) && m.status !== 'Application withdrawn'),
+    say: (ms) => ms.map((m) => `${m.name}: ${m.status}${m.withdrawn_or_lapsed_on ? ` (${m.withdrawn_or_lapsed_on})` : ''}`).join('; ') },
+  { key: 'suspended', re: /\bsuspended\b/i, test: (ms) => ms.some((m) => m.status === 'Suspended'), say: (ms) => ms.map((m) => `${m.name}: ${m.status}`).join('; ') },
+  { key: 'refused', re: /\b(refused|rejected|denied)\b/i, test: (ms) => ms.some((m) => m.status === 'Refused' || m.refused_on), say: (ms) => ms.map((m) => `${m.name}: ${m.status}${m.refused_on ? `, refused ${m.refused_on}` : ''}`).join('; ') },
+  { key: 'orphan', re: /\borphan\b/i, test: (ms) => ms.some((m) => m.flags.orphan), say: (ms) => ms.map((m) => `${m.name} orphan medicine: ${m.flags.orphan ? 'yes' : 'no'}`).join('; ') },
+  { key: 'conditional', re: /\bconditional(ly)?\b/i, test: (ms) => ms.some((m) => m.flags.conditional), say: (ms) => ms.map((m) => `${m.name} conditional approval: ${m.flags.conditional ? 'yes' : 'no'}`).join('; ') },
+  { key: 'biosimilar', re: /\bbiosimilar\b/i, test: (ms) => ms.some((m) => m.flags.biosimilar), say: (ms) => ms.map((m) => `${m.name} biosimilar: ${m.flags.biosimilar ? 'yes' : 'no'}`).join('; ') },
+  { key: 'generic', re: /\bgeneric\b/i, test: (ms) => ms.some((m) => m.flags.generic), say: (ms) => ms.map((m) => `${m.name} generic: ${m.flags.generic ? 'yes' : 'no'}`).join('; ') },
+  { key: 'monitoring', re: /\b(additional monitoring|black triangle)\b/i, test: (ms) => ms.some((m) => m.flags.additional_monitoring), say: (ms) => ms.map((m) => `${m.name} additional monitoring: ${m.flags.additional_monitoring ? 'yes' : 'no'}`).join('; ') },
+  { key: 'exceptional', re: /\bexceptional circumstances\b/i, test: (ms) => ms.some((m) => m.flags.exceptional_circumstances), say: (ms) => ms.map((m) => `${m.name} exceptional circumstances: ${m.flags.exceptional_circumstances ? 'yes' : 'no'}`).join('; ') },
+  { key: 'authorised', re: /\b(authori[sz]ed|approved|licen[sc]ed|available|on the market|marketed|cleared)\b/i,
+    test: (ms) => ms.some((m) => m.status === 'Authorised'),
+    say: (ms) => ms.map((m) => `${m.name}: ${m.status}${m.authorised_on ? `, authorised ${m.authorised_on}` : ''}`).join('; ') },
+];
+
+const STOPWORDS = new Set('the a an and or of in for to with by from adults adult patients patient people treatment treat treating therapy use used indicated indication eu europe european union ema'.split(' '));
+
+/** Does the authorised indication cover what the claim says the medicine is for? */
+function indicationCheck(claim, med) {
+  const m = claim.match(/\b(?:for|to treat|in the treatment of|treating|against|indicated (?:for|in))\s+(.+?)(?:\s+(?:in|by|since|from|across)\s+(?:the\s+)?(?:eu|europe|european|ema|\d{4})\b|[.;]|$)/i);
+  if (!m) return null;
+  const terms = norm(m[1]).split(' ').filter((w) => w.length > 2 && !STOPWORDS.has(w));
+  if (!terms.length) return null;
+  const ind = norm(`${med.indication_summary} ${med.therapeutic_area}`);
+  const stem = (w) => w.replace(/(es|s|ity|ic|al)$/, '');
+  const hit = terms.filter((t) => ind.includes(t) || ind.includes(stem(t)));
+  return { phrase: m[1].trim(), terms, hit, covered: hit.length / terms.length >= 0.75, partial: hit.length > 0 };
+}
+
+async function findMedicineIn(claim) {
+  const vocab = await medicineVocabulary();
+  const words = norm(claim).split(' ');
+  let best = null;
+  for (let n = 4; n >= 1 && !best; n--) {
+    for (let i = 0; i + n <= words.length; i++) {
+      const k = words.slice(i, i + n).join(' ');
+      if (vocab.has(k) && (!best || k.length > best.length)) best = k;
+    }
+  }
+  return best ? vocab.get(best) : null;
+}
+
+export async function factCheck(input) {
+  const claim = String(input.claim ?? input.query ?? '').trim();
+  if (!claim) throw new InputError('claim is required');
+  if (claim.length > 600) throw new InputError('claim is longer than 600 characters');
+  const unverified = (reasoning, sources = []) => ({ claim, verdict: 'Unverified', brief: 'Unverified', answer: `Unverified. ${reasoning}`, reasoning, sources });
+
+  if (/\b(fda|united states|u\.s\.|usa|us market|health canada|mhra|uk|tga|pmda|china|japan)\b/i.test(claim) && !/\b(eu|europe|european|ema)\b/i.test(claim)) {
+    return unverified('This checker covers EU central marketing authorisations (EMA). The claim is about another regulator, so it is not judged here.');
+  }
+  const name = await findMedicineIn(claim);
+  if (!name) return unverified('No centrally authorised EU medicine (brand or active substance in EMA\'s register) is named in the claim. Nationally authorised medicines are not covered, so absence is not evidence either way.', ['https://www.ema.europa.eu/en/medicines']);
+  const { matches, by, timestamp } = await findMedicines(name);
+  if (!matches.length) return unverified(`"${name}" could not be matched to an EMA record.`);
+
+  const negated = NEG.test(claim);
+  const results = [];
+  for (const a of ASSERTIONS) {
+    if (!a.re.test(claim)) continue;
+    // "authorised" is implied by most flag claims; test it on its own only when nothing more specific matched
+    if (a.key === 'authorised' && results.length) continue;
+    const actual = a.test(matches);
+    results.push({ key: a.key, claimed: !negated, actual, ok: actual === !negated, detail: a.say(matches.slice(0, 4)) });
+  }
+
+  const authorised = matches.filter((m) => m.status === 'Authorised');
+  const ind = authorised.length ? indicationCheck(claim, authorised[0]) : null;
+  if (ind) {
+    const anyCover = authorised.map((m) => indicationCheck(claim, m)).filter(Boolean);
+    const covered = anyCover.some((x) => x.covered);
+    const partial = anyCover.some((x) => x.partial);
+    results.push({ key: 'indication', claimed: !negated, actual: covered, partialOnly: !covered && partial, ok: covered === !negated, detail: `authorised indication${authorised.length > 1 ? 's' : ''}: ${authorised.slice(0, 3).map((m) => `${m.name}: "${clip(m.indication_summary, 260)}"`).join(' | ')}` });
+  }
+
+  // "authorised for X": being authorised is the precondition, the indication is the claim
+  const auth = results.findIndex((r) => r.key === 'authorised');
+  if (ind && auth >= 0 && results[auth].ok) results.splice(auth, 1);
+
+  const yearM = claim.match(/\b(?:since|in|from)\s+((?:19|20)\d{2})\b/);
+  if (yearM && authorised.length) {
+    const years = matches.map((m) => m.authorised_on?.slice(0, 4)).filter(Boolean);
+    const y = yearM[1];
+    const ok = /since|from/i.test(yearM[0]) ? years.some((x) => x <= y) : years.includes(y);
+    results.push({ key: 'year', claimed: true, actual: ok, ok, detail: `EU authorisation date${years.length > 1 ? 's' : ''}: ${matches.filter((m) => m.authorised_on).slice(0, 4).map((m) => `${m.name} ${m.authorised_on}`).join(', ')}` });
+  }
+
+  const sources = [...new Set(matches.slice(0, 4).map((m) => m.url))];
+  if (!results.length) return unverified(`The claim names ${name}, but says nothing this register records (authorisation status, withdrawal, refusal, orphan, conditional, biosimilar, generic or additional-monitoring status, authorisation year, or authorised indication). Record: ${matches.slice(0, 3).map((m) => `${m.name} ${m.status}`).join('; ')}.`, sources);
+
+  const okCount = results.filter((r) => r.ok).length;
+  let verdict;
+  if (okCount === results.length) verdict = results.some((r) => r.key === 'indication' && r.partialOnly) ? 'Mostly True' : 'True';
+  else if (okCount === 0) verdict = results.some((r) => r.partialOnly) ? 'Mostly False' : 'False';
+  else verdict = 'Mixed';
+
+  const lines = results.map((r) => `${r.ok ? 'Holds' : 'Does not hold'}: ${r.key}${r.key === 'indication' ? ` ("${ind.phrase}")` : ''} - ${r.detail}.`);
+  const reasoning = `Checked against EMA's register of centrally authorised medicines (data as of ${timestamp ?? 'today'}), matching "${name}" by ${by}. ${lines.join(' ')}${by === 'substance' && matches.length > 1 ? ` ${matches.length} EU products contain this substance; the claim holds if any of them matches.` : ''} Nationally authorised products are not covered.`;
+  return { claim, verdict, brief: clip(`${verdict}: ${name}, EMA register`, 80), answer: `${verdict}. ${reasoning}`, reasoning, sources, medicine: name, checks: results };
+}

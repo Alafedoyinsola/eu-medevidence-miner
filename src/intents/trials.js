@@ -1,0 +1,82 @@
+// RESEARCH_QUERY_GENERAL: registered trials for a condition or product, by EU/UK country, phase, status.
+import { clip, InputError } from '../http.js';
+import { COUNTRIES, NON_CTIS, parseTrialQuestion } from '../parse.js';
+import { ctisTrials } from '../sources/ctis.js';
+import { isrctnTrials } from '../sources/isrctn.js';
+
+const SHOW = 12;
+const iso = (c) => (c === '*EU' ? 'EU' : COUNTRIES[c]?.[0] ?? c);
+const phaseLabel = (ps) => (ps.length ? `phase ${ps.length > 1 && ps.every((p, i) => i === 0 || p === ps[i - 1] + 1) ? `${ps[0]}-${ps.at(-1)}` : ps.join('/')}` : 'any phase');
+
+function tally(trials) {
+  const m = {};
+  for (const t of trials) m[t.status] = (m[t.status] ?? 0) + 1;
+  return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([s, n]) => `${n} ${s.toLowerCase()}`).join('; ');
+}
+
+function line(t) {
+  const bits = [t.phases.length ? `Phase ${t.phases.join('/')}` : null, t.status, t.countries.map(iso).join('/'), t.enrolment ? `${t.enrolment} participants` : null, t.sponsor].filter(Boolean);
+  return `${t.id} "${clip(t.short_title && t.short_title.length > 8 ? `${t.short_title}: ${t.title}` : t.title, 110)}" (${bits.join('; ')})`;
+}
+
+export async function researchTrials(input) {
+  const question = String(input.question ?? input.query ?? input.q ?? '').trim();
+  if (!question) throw new InputError('question is required');
+  if (question.length > 1000) throw new InputError('question is longer than 1000 characters');
+  const q = parseTrialQuestion(question);
+  if (!q.condition || q.condition.length < 3) throw new InputError('no condition or product could be read from the question; name one, e.g. "phase III trials for psoriasis in Germany"');
+
+  const euCountries = q.countries.filter((c) => !NON_CTIS.has(c));
+  const nonEu = q.countries.filter((c) => NON_CTIS.has(c));
+  const askCtis = !q.countries.length || euCountries.length > 0;
+  const today = new Date().toISOString().slice(0, 10);
+
+  const [ctis, isrctn] = await Promise.allSettled([
+    askCtis ? ctisTrials({ term: q.condition, countries: euCountries.filter((c) => c !== '*EU'), phases: q.phases, status: q.status }) : null,
+    isrctnTrials({ term: q.condition, countries: q.countries, phases: q.phases, status: q.status }),
+  ]);
+  const failed = [];
+  if (ctis.status === 'rejected') failed.push(`EU CTIS (${ctis.reason.message})`);
+  if (isrctn.status === 'rejected') failed.push(`ISRCTN (${isrctn.reason.message})`);
+  if ((!askCtis || ctis.status === 'rejected') && isrctn.status === 'rejected') {
+    const err = new Error(`no register could be read: ${failed.join('; ')}`);
+    err.upstream = true;
+    throw err;
+  }
+  const c = ctis.status === 'fulfilled' ? ctis.value : null;
+  const i = isrctn.status === 'fulfilled' ? isrctn.value : null;
+
+  const where = q.countries.length ? q.countries.map((x) => (x === '*EU' ? 'the EU/EEA' : x)).join(', ') : 'any country';
+  const scope = `"${q.condition}", ${phaseLabel(q.phases)}${q.status ? `, ${q.status}` : ''}, sites in ${where}`;
+  const parts = [`As of ${today}, registered trials for ${scope}.`];
+  if (c) {
+    parts.push(`EU CTIS: ${c.trials.length} trial${c.trials.length === 1 ? '' : 's'}${c.trials.length ? ` (${tally(c.trials)})` : ''}${c.truncated ? `; read the ${c.read} most recent of ${c.register_total} matches, so older trials may be missing` : ''}.`);
+    if (c.trials.length) parts.push(`Most recent decisions: ${c.trials.slice(0, 3).map(line).join('; ')}.`);
+  } else if (askCtis) parts.push('EU CTIS could not be read just now.');
+  if (i) {
+    parts.push(`ISRCTN: ${i.trials.length} trial${i.trials.length === 1 ? '' : 's'}${i.trials.length ? ` (${tally(i.trials)})` : ''}, matched on ${i.matched_by}${i.truncated ? `; read the ${i.limit} most relevant of ${i.register_total} matches` : ''}.`);
+    if (i.trials.length) parts.push(`Most recently updated: ${i.trials.slice(0, 3).map(line).join('; ')}.`);
+  } else parts.push('ISRCTN could not be read just now.');
+  if (nonEu.length && askCtis === false) parts.push(`${nonEu.join(' and ')} ${nonEu.length > 1 ? 'are' : 'is'} not in CTIS, so ${nonEu.length > 1 ? 'their' : 'its'} trials come from ISRCTN.`);
+  else if (nonEu.length) parts.push(`The UK and Switzerland are not in CTIS; their trials here come from ISRCTN.`);
+  parts.push('Not covered: trials registered only on ClinicalTrials.gov, or in the legacy EudraCT register and never transitioned to CTIS. A registered status is not a guarantee that a given site is enrolling.');
+
+  const sources = [];
+  if (c) sources.push('https://euclinicaltrials.eu/ctis-public/search', ...c.trials.slice(0, SHOW).map((t) => t.url));
+  if (i) sources.push('https://www.isrctn.com/', ...i.trials.slice(0, SHOW).map((t) => t.url));
+
+  const counts = [c ? `${c.trials.length} CTIS` : null, i ? `${i.trials.length} ISRCTN` : null].filter(Boolean).join(' + ');
+  const brief = clip(`${counts} trials: ${q.condition}, ${q.countries.map(iso).join('/') || 'all'}, ${phaseLabel(q.phases).replace('phase ', 'ph ')}`, 80);
+
+  return {
+    answer: parts.join(' '),
+    brief,
+    source_count: sources.length,
+    sources,
+    parsed: q,
+    as_of: today,
+    ctis: c ? { count: c.trials.length, trials: c.trials.slice(0, SHOW) } : null,
+    isrctn: i ? { count: i.trials.length, trials: i.trials.slice(0, SHOW), register_matches: i.register_total } : null,
+    partial: failed.length ? `Not read: ${failed.join('; ')}` : undefined,
+  };
+}

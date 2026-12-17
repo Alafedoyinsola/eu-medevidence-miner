@@ -1,0 +1,20 @@
+# Free hosting tiers sleep after ~15 idle minutes; a sleeping miner answers the node too slowly.
+# Pings /health every 10 minutes (and warms the EMA register cache) once base_url is set.
+name: keep-warm
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ping the deployed miner
+        run: |
+          url=$(grep -E '^base_url:' telegraph/miner.yaml | awk '{print $2}')
+          case "$url" in *YOUR-DEPLOYMENT*|"") echo "base_url not set yet"; exit 0;; esac
+          curl -fsS --max-time 90 "$url/health" && echo

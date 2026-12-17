@@ -1,0 +1,23 @@
+{
+  "name": "eu-medevidence-miner",
+  "version": "1.0.0",
+  "description": "Telegraph miner: EU/UK clinical trial registries (CTIS, ISRCTN) and EU vs US medicine product information (EMA EPAR/SmPC, FDA label, RxNorm), read live.",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/parse.test.js",
+    "test:live": "node scripts/test-live.js",
+    "validate": "node scripts/validate-yaml.js telegraph/miner.yaml"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "fast-xml-parser": "^5.12.1",
+    "unpdf": "^3.1.0",
+    "viem": "^2.58.14",
+    "yaml": "^2.9.1"
+  }
+}

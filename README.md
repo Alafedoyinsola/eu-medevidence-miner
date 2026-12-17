@@ -1,2 +1,76 @@
-# eu-medevidence-miner
-Telegraph miner: EU/UK clinical trial registers (CTIS, ISRCTN) and EMA vs FDA product information, read live. Season II Mission 17.
+# EuroMed Evidence: a Telegraph miner
+
+European clinical evidence, read live from the official registers, for Telegraph Season II
+**Mission 17 (Healthcare & Life Sciences)**.
+
+| Endpoint | Intent | Sources |
+|---|---|---|
+| `/trials?question=` | `RESEARCH_QUERY_GENERAL` | EU CTIS (euclinicaltrials.eu), ISRCTN |
+| `/label?content=&fields=` | `CONTENT_EXTRACTION_GENERAL` | EMA register + EPAR SmPC, FDA label (openFDA/DailyMed), NLM RxNorm |
+| `/authorisation?claim=` | `FACT_CHECK_GENERAL` | EMA register of centrally authorised medicines |
+
+All sources are public and need no key. Nothing is pre-loaded or stale: the EMA register is
+cached for 6 hours (EMA refreshes it daily), trial searches for 30 minutes, SmPC text for 24 hours.
+
+## Why it exists
+
+The mission's outcomes 02 and 03 ask for *"phase II and III trials … in the UK and Germany"* and
+*"official US and EU product information … contraindications and warning sections"*. Before this
+miner, no miner on the network read EU CTIS's trial search, ISRCTN, EMA's product information or
+RxNorm. ClinicalTrials.gov misses most EU-only trials, and the **UK is not in CTIS** after Brexit,
+so UK trials have to come from ISRCTN.
+
+## What it answers
+
+**Trials.** *"Find registered phase II and III trials for type 2 diabetes in the UK and Germany"*
+gives 42 CTIS trials with German sites and 4 ISRCTN trials with UK sites (17 Dec 2026). They come with
+counts by status, the most recent trials (EU CT / ISRCTN number, phase, status, countries, enrolment,
+sponsor) and a register link for each one. Status labels are CTIS's own codes, each checked against the trial record.
+
+**Labels.** `content=Ozempic&fields=contraindications, boxed warning` returns the EMA record (authorised
+2018-02-08, Novo Nordisk, ATC A10BJ06), SmPC 4.3 text and the FDA label's contraindications.
+It also lists the documented differences: the US label has a thyroid C-cell tumour boxed
+warning and an MTC/MEN 2 contraindication, and the EU SmPC has neither. For Xarelto it finds seven
+contraindications that only the EU SmPC lists.
+
+**Fact checks.** *"Ozempic is authorised in the EU for weight loss in adolescents"* → `False`, with
+the authorised indication quoted. *"Keytruda is an orphan medicine in the EU"* → `False`. A claim
+about another regulator, or one that names no EU medicine, is `Unverified`, never guessed.
+
+Failures are explicit: 400 for unreadable input, 404 when no register knows the medicine, and 502 when
+a register cannot be read. An unreachable register is never reported as "no trials" or "not authorised".
+
+## Not covered
+
+- Trials only on ClinicalTrials.gov, and legacy EudraCT trials never transitioned to CTIS.
+- Nationally authorised medicines (only EMA's central procedure).
+- The automatic label comparison is a text comparison of the cited sections. Check the quoted passages.
+- Not prescribing, dosing or enrolment advice.
+
+## Run
+
+```bash
+npm install
+npm start                 # http://localhost:8787/health
+npm test                  # parser unit tests
+npm run test:live         # 15 live end-to-end checks against the real registers
+npm run validate          # miner.yaml against the live Telegraph node (slug free, intents active, fields mapped)
+```
+
+## Deploy and register
+
+1. Deploy: [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Alafedoyinsola/eu-medevidence-miner)
+   (free plan, from `render.yaml`), or any Node 20+ host / the Dockerfile; it listens on `$PORT`.
+   The `keep-warm` workflow pings `/health` every 10 minutes so a free instance does not sleep.
+2. Set `base_url` (and `docs.repository`) in `telegraph/miner.yaml`, redeploy, then run
+   `BASE_URL=https://your-host npm run test:live` and `npm run validate`.
+3. Register on Ethereum Sepolia from your own wallet (testnet; test USDC has no value):
+
+   ```bash
+   MINER_KEY=0x... PHASE=prep node scripts/register.js
+   MINER_KEY=0x... PHASE=register YAML_URL=https://your-host/miner.yaml node scripts/register.js
+   ```
+
+   The script checks that the Diamond address is still the one on anjoman.ai and that the YAML
+   it serves is byte-identical to your local file. It simulates each call before sending it.
+   Add `DRY_RUN=1` to send nothing.
