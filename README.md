@@ -6,8 +6,12 @@ European clinical evidence, read live from the official registers, for Telegraph
 | Endpoint | Intent | Sources |
 |---|---|---|
 | `/trials?question=` | `RESEARCH_QUERY_GENERAL` | EU CTIS (euclinicaltrials.eu), ISRCTN |
-| `/label?content=&fields=` | `CONTENT_EXTRACTION_GENERAL` | EMA register + EPAR SmPC, FDA label (openFDA/DailyMed), NLM RxNorm |
 | `/authorisation?claim=` | `FACT_CHECK_GENERAL` | EMA register of centrally authorised medicines |
+
+Registered on Telegraph as miner **#6391** (`euromed-evidence`) for those two Intents.
+The server also answers `/label?content=&fields=` (EMA EPAR SmPC set against the FDA label, via
+openFDA/DailyMed and NLM RxNorm), but it is not registered for `CONTENT_EXTRACTION_GENERAL`: that
+Intent's validator asks general document-extraction questions, not medicine ones.
 
 All sources are public and need no key. Nothing is pre-loaded or stale: the EMA register is
 cached for 6 hours (EMA refreshes it daily), trial searches for 30 minutes, SmPC text for 24 hours.
@@ -68,7 +72,9 @@ npm run validate          # miner.yaml against the live Telegraph node (slug fre
 
    ```bash
    MINER_KEY=0x... PHASE=prep node scripts/register.js
-   MINER_KEY=0x... PHASE=register YAML_URL=https://your-host/miner.yaml node scripts/register.js
+   MINER_KEY=0x... PHASE=register YAML_URL=https://your-host/miner.yaml INTENTS=RESEARCH_QUERY_GENERAL,FACT_CHECK_GENERAL node scripts/register.js
+   # later changes keep the same id:
+   MINER_KEY=0x... PHASE=update REGISTRATION_ID=6391 YAML_URL=https://your-host/miner.yaml INTENTS=... node scripts/register.js
    ```
 
    The script checks that the Diamond address is still the one on anjoman.ai and that the YAML

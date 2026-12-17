@@ -20,7 +20,7 @@ const USDC = '0xcc194e1a843B658526D0D5C431f670028582Ae17';
 const RPC = process.env.RPC_URL ?? 'https://ethereum-sepolia-rpc.publicnode.com';
 const DOCS = 'https://anjoman.ai/docs/protocol/addresses-and-params';
 const YAML_FILE = process.env.YAML_FILE ?? 'telegraph/miner.yaml';
-const INTENTS = (process.env.INTENTS ?? 'RESEARCH_QUERY_GENERAL,CONTENT_EXTRACTION_GENERAL,FACT_CHECK_GENERAL').split(',').map((s) => s.trim()).filter(Boolean);
+const INTENTS = (process.env.INTENTS ?? 'RESEARCH_QUERY_GENERAL,FACT_CHECK_GENERAL').split(',').map((s) => s.trim()).filter(Boolean);
 const PRICE = BigInt(process.env.PRICE_MICRO_USDC ?? 10_000); // $0.01, the protocol floor
 const DRY_RUN = process.env.DRY_RUN === '1';
 
@@ -29,7 +29,7 @@ if (!raw) throw new Error('MINER_KEY is not set');
 const miner = privateKeyToAccount(raw.startsWith('0x') ? raw : `0x${raw}`);
 const pub = createPublicClient({ chain: sepolia, transport: http(RPC) });
 const erc20 = parseAbi(['function mint(address,uint256)', 'function approve(address,uint256) returns (bool)', 'function balanceOf(address) view returns (uint256)', 'function allowance(address,address) view returns (uint256)']);
-const diamond = parseAbi(['function registerMiner(string,bytes32,address,uint256,string[]) returns (uint256)', 'function quoteMinerBond(uint256) view returns (uint256)']);
+const diamond = parseAbi(['function registerMiner(string,bytes32,address,uint256,string[]) returns (uint256)', 'function updateMiner(uint256,string,bytes32,address,uint256,string[]) returns (uint256)', 'function quoteMinerBond(uint256) view returns (uint256)']);
 
 async function send(label, req) {
   const sim = await pub.simulateContract({ ...req, account: miner });
@@ -63,7 +63,7 @@ if (process.env.PHASE === 'prep') {
   const need = before.bond + 500_000n;
   if (before.usdc < need) await send('mint test USDC', { address: USDC, abi: erc20, functionName: 'mint', args: [miner.address, need] });
   if (before.allowance < before.bond) await send('approve bond', { address: USDC, abi: erc20, functionName: 'approve', args: [DIAMOND, need] });
-} else if (process.env.PHASE === 'register') {
+} else if (process.env.PHASE === 'register' || process.env.PHASE === 'update') {
   const url = process.env.YAML_URL;
   if (!url) throw new Error('YAML_URL is not set (the public URL your miner.yaml is served from)');
   const local = createHash('sha256').update(readFileSync(YAML_FILE)).digest('hex');
@@ -71,10 +71,18 @@ if (process.env.PHASE === 'prep') {
   if (!res.ok) throw new Error(`YAML_URL returned ${res.status}`);
   const served = createHash('sha256').update(Buffer.from(await res.arrayBuffer())).digest('hex');
   if (served !== local) throw new Error(`served YAML hashes to ${served}, local file to ${local}; publish the same bytes`);
-  if (before.allowance < before.bond || before.usdc < before.bond) throw new Error('bond not covered; run PHASE=prep first');
-  const id = await send('registerMiner', { address: DIAMOND, abi: diamond, functionName: 'registerMiner', args: [url, `0x${local}`, miner.address, PRICE, INTENTS] });
-  console.log(JSON.stringify({ registrationId: String(id), check: `https://devnode.telegraphprotocol.com/api/miners/${String(id)}` }));
+  if (process.env.PHASE === 'register') {
+    if (before.allowance < before.bond || before.usdc < before.bond) throw new Error('bond not covered; run PHASE=prep first');
+    const id = await send('registerMiner', { address: DIAMOND, abi: diamond, functionName: 'registerMiner', args: [url, `0x${local}`, miner.address, PRICE, INTENTS] });
+    console.log(JSON.stringify({ registrationId: String(id), check: `https://devnode.telegraphprotocol.com/api/miners/${String(id)}` }));
+  } else {
+    // updateMiner keeps the registration id; a smaller intent set releases part of the bond.
+    const regId = process.env.REGISTRATION_ID;
+    if (!regId) throw new Error('REGISTRATION_ID is not set (the id from your MinerRegistered event)');
+    const id = await send('updateMiner', { address: DIAMOND, abi: diamond, functionName: 'updateMiner', args: [BigInt(regId), url, `0x${local}`, miner.address, PRICE, INTENTS] });
+    console.log(JSON.stringify({ registrationId: String(id), check: `https://devnode.telegraphprotocol.com/api/miners/${String(id)}` }));
+  }
 } else {
-  throw new Error('set PHASE=prep or PHASE=register');
+  throw new Error('set PHASE=prep, PHASE=register or PHASE=update');
 }
 console.log(JSON.stringify({ after: show(await state()) }));

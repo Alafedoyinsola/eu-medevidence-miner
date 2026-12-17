@@ -2,7 +2,7 @@ version: "1"
 kind: miner
 slug: euromed-evidence
 protocol: generic
-name: EuroMed Evidence (EU/UK trial registers, EMA vs FDA product information)
+name: EuroMed Evidence (EU/UK trial registers, EMA authorisation fact checks)
 base_url: https://euromed-evidence.onrender.com
 description: >-
   European clinical evidence read live from the official registers at request
@@ -13,16 +13,13 @@ description: >-
   filtered by country, phase and recruitment status, with EU CT / ISRCTN
   numbers, status, phase, countries, sponsor, enrolment and primary endpoint.
   The UK and Switzerland are not in CTIS, so their trials come from ISRCTN.
-  Medicines: EMA's register of centrally authorised medicines (status,
-  authorisation and withdrawal dates, holder, INN, ATC, orphan, conditional,
-  biosimilar and additional-monitoring flags) and the EPAR product information
-  (SmPC sections 4.1 to 4.8) set against the FDA structured product label for
-  the same medicine, matched through NLM RxNorm, with the documented
-  differences listed: boxed warnings and contraindications that only one side
-  carries. Fact checks of claims about a medicine's EU authorisation are
-  judged on EMA's register alone; anything else is answered Unverified, and a
-  register that cannot be read is an error, never "no trials" or "not
-  authorised". Nationally authorised medicines and trials registered only on
+  Fact checks of claims about a medicine's EU marketing authorisation are
+  judged on EMA's register of centrally authorised medicines alone (status,
+  authorisation and withdrawal dates, holder, INN, orphan, conditional,
+  biosimilar, generic and additional-monitoring flags, and the authorised
+  indication); anything else is answered Unverified, and a register that
+  cannot be read is an error, never "no trials" or "not authorised".
+  Nationally authorised medicines and trials registered only on
   ClinicalTrials.gov are not covered.
 
 docs:
@@ -42,12 +39,6 @@ limitations:
     param: question
     property: length
     value_num: 1000
-    operator: lte
-  - code: MAX_PARAM_SIZE
-    message: The content may be at most 500 characters.
-    param: content
-    property: length
-    value_num: 500
     operator: lte
   - code: MAX_PARAM_SIZE
     message: The claim may be at most 600 characters.
@@ -83,31 +74,6 @@ endpoints:
             type: string
             intents: [RESEARCH_QUERY_GENERAL]
             description: The research question as asked, naming a condition or product and optionally countries, phases and status.
-  - path: /label
-    external_path: /label
-    method: GET
-    intents: [CONTENT_EXTRACTION_GENERAL]
-    description: >-
-      CONTENT_EXTRACTION_GENERAL for medicine product information. Pass
-      ?content= (a medicine brand or active substance, an EMA EPAR page or
-      product-information PDF link, or a DailyMed setid link) and ?fields=
-      (what to extract: indications, contraindications, warnings / boxed
-      warning, posology, interactions, pregnancy, adverse reactions,
-      authorisation status). Returns the EU EMA record and SmPC sections and
-      the US FDA label sections for the same medicine, the documented
-      differences, and brief name: value pairs. HTTP 404 when neither EMA nor
-      the FDA lists the medicine.
-    params:
-      query:
-        required:
-          - name: content
-            type: string
-            intents: [CONTENT_EXTRACTION_GENERAL]
-            description: A medicine brand or active substance, or an EMA EPAR / DailyMed link to it.
-          - name: fields
-            type: string
-            intents: [CONTENT_EXTRACTION_GENERAL]
-            description: What to extract, e.g. "indications, contraindications, boxed warning, authorisation status".
   - path: /authorisation
     external_path: /authorisation
     method: GET
@@ -136,14 +102,6 @@ input_schema:
       minLength: 1
       maxLength: 1000
       description: "/trials: the research question in plain words."
-    content:
-      type: string
-      maxLength: 500
-      description: "/label: medicine brand or active substance, or an EMA EPAR / DailyMed link."
-    fields:
-      type: string
-      maxLength: 300
-      description: "/label: the sections or facts to extract."
     claim:
       type: string
       maxLength: 600
@@ -158,31 +116,14 @@ output_schema:
     brief:
       type: string
       maxLength: 80
-      description: "/trials, /label: one line of at most 80 characters."
+      description: "/trials: one line of at most 80 characters."
     source_count:
       type: integer
       description: "/trials: how many register links are cited."
     sources:
       type: array
       items: { type: string }
-      description: Register and label URLs the answer is drawn from.
-    title:
-      type: string
-      description: "/label: medicine name and what was compared."
-    content:
-      type: string
-      description: "/label: EU and US records, the requested sections and the differences found."
-    url:
-      type: string
-      description: "/label: the EU product information PDF (or EMA or DailyMed page) the content came from."
-    entities:
-      type: array
-      items: { type: string }
-      description: "/label: name: value facts (EU status, authorisation date, INN, ATC, holder, flags, RxNorm, US application, label date, boxed warning)."
-    differences:
-      type: array
-      items: { type: string }
-      description: "/label: boxed warnings and contraindications only one side carries, and indication wording differences."
+      description: Register URLs the answer is drawn from.
     claim:
       type: string
       description: "/authorisation: the claim checked."
@@ -210,21 +151,6 @@ intent_mapping:
       source_count: { path: source_count }
       sources: { path: sources }
       brief: { path: brief }
-  CONTENT_EXTRACTION_GENERAL:
-    endpoint: /label
-    input:
-      content:
-        from: content
-        how: The medicine name or link exactly as given.
-      fields:
-        from: fields
-        how: What the caller asked to extract, as given.
-    output:
-      title: { path: title }
-      content: { path: content }
-      url: { path: url }
-      entities: { path: entities }
-      brief: { path: brief }
   FACT_CHECK_GENERAL:
     endpoint: /authorisation
     input:
@@ -243,5 +169,4 @@ semantics:
     reason_field: answer
   supported_intents:
     - RESEARCH_QUERY_GENERAL
-    - CONTENT_EXTRACTION_GENERAL
     - FACT_CHECK_GENERAL
