@@ -5,6 +5,7 @@
  *   GET|POST /label?content=...&fields=...   CONTENT_EXTRACTION_GENERAL (EMA EPAR/SmPC + FDA label + RxNorm)
  *   GET|POST /authorisation?claim=...        FACT_CHECK_GENERAL       (EMA register)
  *   GET      /health
+ *   GET      /ping                            plain "ok", for uptime pingers
  *
  * Errors are real HTTP statuses with `error` and `message`: 400 bad input, 404 not found in any
  * register, 502 a register could not be read. A register that could not be read is never
@@ -65,6 +66,11 @@ export function buildServer() {
     const url = new URL(req.url, 'http://localhost');
     const t0 = Date.now();
     try {
+      if (url.pathname === '/ping') {
+        // for uptime pingers that keep a free instance awake and reject larger bodies (cron-job.org)
+        res.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store', 'content-length': 2 });
+        return res.end('ok');
+      }
       if (url.pathname === '/health' || url.pathname === '/') {
         return send(res, 200, {
           ok: true,
