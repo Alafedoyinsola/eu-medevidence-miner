@@ -1,8 +1,15 @@
-// FACT_CHECK_GENERAL: claims about a medicine's EU marketing authorisation, checked against EMA's
-// register of centrally authorised medicines (status, dates, orphan/conditional/biosimilar flags,
-// authorised indication). Anything else is answered "Unverified", never guessed.
+// FACT_CHECK_GENERAL:
+//  - claims about a medicine's EU marketing authorisation, checked against EMA's register of
+//    centrally authorised medicines (status, dates, orphan/conditional/biosimilar flags, indication);
+//  - claims about FDA approval, checked against Drugs@FDA and the FDA label (fdacheck.js);
+//  - health-effect claims ("X prevents Y"), judged on PubMed review conclusions (evidence.js).
+// Anything else is answered "Unverified", never guessed.
 import { clip, InputError } from '../http.js';
 import { findMedicines, medicineVocabulary, norm } from '../sources/ema.js';
+import { evidenceCheck, parseEffectClaim } from './evidence.js';
+import { FDA_CLAIM, fdaCheck } from './fdacheck.js';
+
+const REGULATORY = /\b(authori[sz]\w*|approv\w*|licen[sc]\w*|ema|marketing|market|withdrawn|refused|rejected|orphan|biosimilars?|generics?|conditional\w*|suspended|additional monitoring|black triangle|exceptional circumstances|register\w*)\b/i;
 
 const NEG = /\b(not|never|no longer|isn't|is not|hasn't|has not|wasn't|was not|aren't|are not|without)\b/i;
 
@@ -57,11 +64,21 @@ export async function factCheck(input) {
   if (claim.length > 600) throw new InputError('claim is longer than 600 characters');
   const unverified = (reasoning, sources = []) => ({ claim, verdict: 'Unverified', brief: 'Unverified', answer: `Unverified. ${reasoning}`, reasoning, sources });
 
-  if (/\b(fda|united states|u\.s\.|usa|us market|health canada|mhra|uk|tga|pmda|china|japan)\b/i.test(claim) && !/\b(eu|europe|european|ema)\b/i.test(claim)) {
-    return unverified('This checker covers EU central marketing authorisations (EMA). The claim is about another regulator, so it is not judged here.');
+  const euWords = /\b(eu|europe|european|ema)\b/i.test(claim);
+  if (FDA_CLAIM.test(claim) && !euWords) return fdaCheck(claim, unverified);
+  if (/\b(health canada|mhra|tga|pmda|nmpa)\b/i.test(claim) && !euWords) {
+    return unverified('This checker covers the EMA (EU) and FDA (US) registers and published trial evidence. The claim is about another regulator, so it is not judged here.');
   }
+  // "X prevents Y", "X causes Y": an effect claim, judged on published reviews, unless it is about
+  // a regulatory decision (then the EMA register below is the source)
+  const effect = parseEffectClaim(claim);
+  if (effect && !REGULATORY.test(claim)) return evidenceCheck(claim, effect, unverified);
+
   const name = await findMedicineIn(claim);
-  if (!name) return unverified('No centrally authorised EU medicine (brand or active substance in EMA\'s register) is named in the claim. Nationally authorised medicines are not covered, so absence is not evidence either way.', ['https://www.ema.europa.eu/en/medicines']);
+  if (!name) {
+    if (effect) return evidenceCheck(claim, effect, unverified);
+    return unverified('The claim names no medicine in EMA\'s register of centrally authorised medicines and states no health effect that published trial evidence could test, so it is not judged here. This checker covers EU and US medicine authorisations and the evidence for health effects.', ['https://www.ema.europa.eu/en/medicines']);
+  }
   let { matches, by, timestamp } = await findMedicines(name);
   if (!matches.length) return unverified(`"${name}" could not be matched to an EMA record.`);
   // "Humira biosimilars", "generics of Glivec": the claim is about other products of the brand's substance
@@ -107,6 +124,7 @@ export async function factCheck(input) {
   }
 
   const sources = [...new Set(matches.slice(0, 4).map((m) => m.url))];
+  if (!results.length && effect) return evidenceCheck(claim, effect, unverified);
   if (!results.length) return unverified(`The claim names ${name}, but says nothing this register records (authorisation status, withdrawal, refusal, orphan, conditional, biosimilar, generic or additional-monitoring status, authorisation year, or authorised indication). Record: ${matches.slice(0, 3).map((m) => `${m.name} ${m.status}`).join('; ')}.`, sources);
 
   const okCount = results.filter((r) => r.ok).length;

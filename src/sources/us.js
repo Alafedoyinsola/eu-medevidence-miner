@@ -32,6 +32,35 @@ const REPACKAGER = /repack|a-s medication|proficient rx|bryant ranch|nucare|qual
 const first = (v) => (Array.isArray(v) ? v[0] : v) ?? null;
 const ymd = (s) => (s && /^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6)}` : s ?? null);
 
+/**
+ * FDA approvals (Drugs@FDA via openFDA) for a brand, or failing that an active ingredient: each
+ * application with its original approval date, brands and marketing statuses. Null when none.
+ */
+export async function fdaApprovals(name) {
+  return cached(`fdaap|${name.toLowerCase()}`, 12 * 3600_000, async () => {
+    const quoted = encodeURIComponent(`"${name.toUpperCase()}"`);
+    for (const [field, by] of [['products.brand_name', 'brand'], ['products.active_ingredients.name', 'ingredient']]) {
+      const res = await getJson('openFDA', `https://api.fda.gov/drug/drugsfda.json?search=${field}:${quoted}&limit=100`, { allow404: true });
+      const apps = (res?.results ?? []).map((r) => {
+        const orig = (r.submissions ?? []).filter((s) => s.submission_type === 'ORIG' && s.submission_status === 'AP').map((s) => ymd(s.submission_status_date)).sort()[0] ?? null;
+        const products = r.products ?? [];
+        return {
+          application: r.application_number,
+          sponsor: r.sponsor_name,
+          approved_on: orig,
+          brands: [...new Set(products.map((p) => p.brand_name).filter(Boolean))],
+          statuses: [...new Set(products.map((p) => p.marketing_status).filter(Boolean))],
+        };
+      });
+      if (apps.length) {
+        apps.sort((a, b) => String(a.approved_on ?? '9').localeCompare(String(b.approved_on ?? '9')));
+        return { by, apps, url: `https://www.accessdata.fda.gov/scripts/cder/daf/index.cfm?event=BasicSearch.process&searchterm=${encodeURIComponent(name)}` };
+      }
+    }
+    return null;
+  });
+}
+
 /** The most recent FDA label for a brand (or, failing that, a generic name). */
 export async function fdaLabel(name, wanted) {
   const raw = await cached(`fda|${name.toLowerCase()}`, 12 * 3600_000, async () => {

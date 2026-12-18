@@ -1,0 +1,60 @@
+// PubMed (NCBI E-utilities): find systematic reviews / meta-analyses (or, failing that, randomised
+// trials) on a topic and read each one's conclusion.
+import { XMLParser } from 'fast-xml-parser';
+import { cached, getJson, getText } from '../http.js';
+
+const EU = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils';
+const TOOL = 'tool=euromed-evidence';
+const xml = new XMLParser({ htmlEntities: true, ignoreAttributes: false, attributeNamePrefix: '@', textNodeName: '#text', isArray: (n) => ['PubmedArticle', 'AbstractText'].includes(n) });
+
+export const TIERS = [
+  { kind: 'systematic review or meta-analysis', filter: '(systematic review[pt] OR meta-analysis[pt])' },
+  { kind: 'randomised controlled trial', filter: 'randomized controlled trial[pt]' },
+];
+
+const text = (v) => {
+  if (v == null) return '';
+  if (typeof v === 'string' || typeof v === 'number') return String(v);
+  if (Array.isArray(v)) return v.map(text).join(' ');
+  return Object.entries(v).filter(([k]) => !k.startsWith('@')).map(([, x]) => text(x)).join(' ');
+};
+
+/** PMIDs for `query` under a publication-type filter, most relevant first. */
+async function search(query, filter, max) {
+  const term = encodeURIComponent(`${query} AND ${filter}`);
+  const r = await getJson('PubMed', `${EU}/esearch.fcgi?db=pubmed&retmode=json&sort=relevance&retmax=${max}&${TOOL}&term=${term}`);
+  return { ids: r.esearchresult?.idlist ?? [], count: Number(r.esearchresult?.count ?? 0) };
+}
+
+async function fetchArticles(ids) {
+  if (!ids.length) return [];
+  const body = await getText('PubMed', `${EU}/efetch.fcgi?db=pubmed&retmode=xml&${TOOL}&id=${ids.join(',')}`);
+  const doc = xml.parse(body);
+  return (doc?.PubmedArticleSet?.PubmedArticle ?? []).map((a) => {
+    const cit = a.MedlineCitation ?? {};
+    const art = cit.Article ?? {};
+    const parts = (art.Abstract?.AbstractText ?? []).map((p) => ({ label: String(p?.['@Label'] ?? p?.['@NlmCategory'] ?? ''), text: text(p).replace(/\s+/g, ' ').trim() }));
+    const concl = parts.filter((p) => /conclu|interpretation|implications/i.test(p.label)).map((p) => p.text).join(' ');
+    const all = parts.map((p) => p.text).join(' ');
+    // unlabelled abstracts: the last two sentences carry the conclusion
+    const tail = all.split(/(?<=[.!?])\s+(?=[A-Z])/).slice(-2).join(' ');
+    const pmid = text(cit.PMID).trim();
+    const pd = art.Journal?.JournalIssue?.PubDate ?? {};
+    return {
+      pmid,
+      title: text(art.ArticleTitle).replace(/\s+/g, ' ').trim(),
+      year: String(pd.Year ?? text(pd.MedlineDate).slice(0, 4) ?? ''),
+      conclusion: concl || tail,
+      abstract: all,
+      url: `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`,
+    };
+  });
+}
+
+/** Articles of one evidence tier (see TIERS) for `query`, and how many PubMed holds in total. */
+export async function findArticles(query, tier, max = 8) {
+  return cached(`pm|${tier.filter}|${query}`, 12 * 3600_000, async () => {
+    const { ids, count } = await search(query, tier.filter, max);
+    return { kind: tier.kind, count, articles: await fetchArticles(ids), query: `${query} AND ${tier.filter}` };
+  });
+}

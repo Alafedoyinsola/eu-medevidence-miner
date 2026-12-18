@@ -6,7 +6,7 @@ European clinical evidence, read live from the official registers, for Telegraph
 | Endpoint | Intent | Sources |
 |---|---|---|
 | `/trials?question=` | `RESEARCH_QUERY_GENERAL` | EU CTIS (euclinicaltrials.eu), ISRCTN |
-| `/authorisation?claim=` | `FACT_CHECK_GENERAL` | EMA register of centrally authorised medicines |
+| `/authorisation?claim=` | `FACT_CHECK_GENERAL` | EMA register of centrally authorised medicines, Drugs@FDA and FDA labels (openFDA), PubMed systematic reviews |
 
 Registered on Telegraph as miner **#6391** (`euromed-evidence`) for those two Intents.
 The server also answers `/label?content=&fields=` (EMA EPAR SmPC set against the FDA label, via
@@ -37,9 +37,27 @@ It also lists the documented differences: the US label has a thyroid C-cell tumo
 warning and an MTC/MEN 2 contraindication, and the EU SmPC has neither. For Xarelto it finds seven
 contraindications that only the EU SmPC lists.
 
-**Fact checks.** *"Ozempic is authorised in the EU for weight loss in adolescents"* → `False`, with
-the authorised indication quoted. *"Keytruda is an orphan medicine in the EU"* → `False`. A claim
-about another regulator, or one that names no EU medicine, is `Unverified`, never guessed.
+**Fact checks.** Three kinds of claim, each judged on one public source:
+
+- *EU authorisation*: *"Ozempic is authorised in the EU for weight loss in adolescents"* → `False`, with
+  the authorised indication quoted from EMA's register. *"Humira biosimilars are available in Europe"* →
+  `True`, judged on the other EU products of adalimumab.
+- *FDA approval*: *"Ozempic was approved by the FDA in 2017"* → `True` (NDA209637, 2017-12-05, Drugs@FDA);
+  *"approved for X"* is checked against the current FDA label's indications.
+- *Health effects*: *"Vitamin C prevents the common cold"* → `False`, *"Smoking causes lung cancer"* →
+  `True`. The checker searches PubMed for systematic reviews and meta-analyses (randomised trials if
+  there are none) whose title names both the subject and the outcome, and reads each one's
+  conclusion. Null findings ("no significant", "not associated") are matched before support, a shorter
+  illness is not read as prevention, and an absolute claim ("cures") with only partial support is
+  `Misleading`. One review, or trials only, never gives a flat `True` or `False`. Every answer cites
+  the PMIDs and quotes the sentence it relied on, and says it is an automated reading of the
+  authors' conclusions.
+
+Anything else, including claims with no on-topic review, is `Unverified`, never guessed. On a check
+set of 34 claims (18 used while building it, 16 held out) no `True`/`False`-side verdict contradicted
+the established answer. Four of the 16 held-out claims (e.g. *"Mobile phones cause brain cancer"*,
+where reviews say "brain tumours") found no on-topic review and were `Unverified`, and
+*"Statins lower LDL cholesterol"* came out `Mixed` because recent reviews study outcomes beyond LDL.
 
 Failures are explicit: 400 for unreadable input, 404 when no register knows the medicine, and 502 when
 a register cannot be read. An unreachable register is never reported as "no trials" or "not authorised".
