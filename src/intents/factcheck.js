@@ -13,10 +13,10 @@ const ASSERTIONS = [
     say: (ms) => ms.map((m) => `${m.name}: ${m.status}${m.withdrawn_or_lapsed_on ? ` (${m.withdrawn_or_lapsed_on})` : ''}`).join('; ') },
   { key: 'suspended', re: /\bsuspended\b/i, test: (ms) => ms.some((m) => m.status === 'Suspended'), say: (ms) => ms.map((m) => `${m.name}: ${m.status}`).join('; ') },
   { key: 'refused', re: /\b(refused|rejected|denied)\b/i, test: (ms) => ms.some((m) => m.status === 'Refused' || m.refused_on), say: (ms) => ms.map((m) => `${m.name}: ${m.status}${m.refused_on ? `, refused ${m.refused_on}` : ''}`).join('; ') },
-  { key: 'orphan', re: /\borphan\b/i, test: (ms) => ms.some((m) => m.flags.orphan), say: (ms) => ms.map((m) => `${m.name} orphan medicine: ${m.flags.orphan ? 'yes' : 'no'}`).join('; ') },
+  { key: 'orphan', re: /\borphans?\b/i, test: (ms) => ms.some((m) => m.flags.orphan), say: (ms) => ms.map((m) => `${m.name} orphan medicine: ${m.flags.orphan ? 'yes' : 'no'}`).join('; ') },
   { key: 'conditional', re: /\bconditional(ly)?\b/i, test: (ms) => ms.some((m) => m.flags.conditional), say: (ms) => ms.map((m) => `${m.name} conditional approval: ${m.flags.conditional ? 'yes' : 'no'}`).join('; ') },
-  { key: 'biosimilar', re: /\bbiosimilar\b/i, test: (ms) => ms.some((m) => m.flags.biosimilar), say: (ms) => ms.map((m) => `${m.name} biosimilar: ${m.flags.biosimilar ? 'yes' : 'no'}`).join('; ') },
-  { key: 'generic', re: /\bgeneric\b/i, test: (ms) => ms.some((m) => m.flags.generic), say: (ms) => ms.map((m) => `${m.name} generic: ${m.flags.generic ? 'yes' : 'no'}`).join('; ') },
+  { key: 'biosimilar', re: /\bbiosimilars?\b/i, test: (ms) => ms.some((m) => m.flags.biosimilar), say: (ms) => ms.map((m) => `${m.name} biosimilar: ${m.flags.biosimilar ? 'yes' : 'no'}`).join('; ') },
+  { key: 'generic', re: /\bgenerics?\b/i, test: (ms) => ms.some((m) => m.flags.generic), say: (ms) => ms.map((m) => `${m.name} generic: ${m.flags.generic ? 'yes' : 'no'}`).join('; ') },
   { key: 'monitoring', re: /\b(additional monitoring|black triangle)\b/i, test: (ms) => ms.some((m) => m.flags.additional_monitoring), say: (ms) => ms.map((m) => `${m.name} additional monitoring: ${m.flags.additional_monitoring ? 'yes' : 'no'}`).join('; ') },
   { key: 'exceptional', re: /\bexceptional circumstances\b/i, test: (ms) => ms.some((m) => m.flags.exceptional_circumstances), say: (ms) => ms.map((m) => `${m.name} exceptional circumstances: ${m.flags.exceptional_circumstances ? 'yes' : 'no'}`).join('; ') },
   { key: 'authorised', re: /\b(authori[sz]ed|approved|licen[sc]ed|available|on the market|marketed|cleared)\b/i,
@@ -62,8 +62,18 @@ export async function factCheck(input) {
   }
   const name = await findMedicineIn(claim);
   if (!name) return unverified('No centrally authorised EU medicine (brand or active substance in EMA\'s register) is named in the claim. Nationally authorised medicines are not covered, so absence is not evidence either way.', ['https://www.ema.europa.eu/en/medicines']);
-  const { matches, by, timestamp } = await findMedicines(name);
+  let { matches, by, timestamp } = await findMedicines(name);
   if (!matches.length) return unverified(`"${name}" could not be matched to an EMA record.`);
+  // "Humira biosimilars", "generics of Glivec": the claim is about other products of the brand's substance
+  const copiesOf = by === 'brand' && /\b(biosimilars|generics|biosimilar (?:of|to|for)|generic (?:of|version))\b/i.test(claim);
+  if (copiesOf && (matches[0].inn || matches[0].active_substance)) {
+    const sub = await findMedicines(matches[0].inn || matches[0].active_substance);
+    if (sub.matches.length) {
+      matches = sub.matches;
+      timestamp = sub.timestamp;
+      by = `${name}'s active substance`;
+    }
+  }
 
   const negated = NEG.test(claim);
   const results = [];
