@@ -18,6 +18,7 @@ import { factCheck } from './intents/factcheck.js';
 import { extractLabel, NotFound } from './intents/label.js';
 import { researchTrials } from './intents/trials.js';
 import { emaTable } from './sources/ema.js';
+import { misconceptions } from './sources/wikipedia.js';
 
 const ROUTES = {
   '/trials': researchTrials,
@@ -104,4 +105,5 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith
   buildServer().listen(port, host, () => console.log(`EuroMed Evidence listening on http://${host}:${port}`));
   // warm the EMA register so the first ask does not pay for the 7 MB download
   emaTable().catch((err) => console.error('EMA register warm-up failed:', err.message));
+  misconceptions().catch((err) => console.error('Wikipedia misconception lists warm-up failed:', err.message));
 }

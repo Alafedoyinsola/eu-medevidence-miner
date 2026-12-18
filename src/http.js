@@ -1,6 +1,6 @@
 // Shared upstream access: timeouts, one retry on transient failure, a TTL cache.
 
-const UA = 'EuroMedEvidence/1.0 (+https://github.com/; Telegraph miner)';
+const UA = 'EuroMedEvidence/1.1 (+https://github.com/Alafedoyinsola/eu-medevidence-miner; Telegraph miner)';
 
 export class UpstreamError extends Error {
   constructor(source, message) {

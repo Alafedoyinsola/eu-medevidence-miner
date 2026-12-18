@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { judgeArticle, matchMyth, names, parseGeneral } from '../src/intents/general.js';
+
+const PARIS = 'Paris is the capital and largest city of France, with an estimated population of 2 million.\nThe city is a major railway hub.';
+const TORONTO = 'Toronto is the most populous city in Canada and the capital city of the Canadian province of Ontario.';
+const AUSTRALIA = 'Australia is a country in the Southern Hemisphere.\nCanberra is the capital of Australia, and Sydney is its largest city.';
+const HAMLET = 'Hamlet is a tragedy written by William Shakespeare sometime between 1599 and 1601.';
+const TITANIC = 'RMS Titanic was a British ocean liner that sank in the North Atlantic Ocean on 15 April 1912 after striking an iceberg.';
+const CRATER = 'Mars is the fourth planet from the Sun.\nThe basin would be the largest impact crater in the Solar System.';
+
+test('names are capitalised words after the first; possessives dropped', () => {
+  assert.deepEqual(names("The Eiffel Tower is in Berlin"), ['eiffel', 'tower', 'berlin']);
+  assert.deepEqual(names("Charles Dickens's novel"), ['dicken']); // stemmed, like every term
+});
+
+test('a lead sentence stating every part of the claim supports it', () => {
+  const j = judgeArticle(parseGeneral('Paris is the capital of France'), 'Paris', PARIS);
+  assert.equal(j.support.cov, 1);
+  assert.equal(j.support.lead, true);
+  // passive voice: "written by" reverses the claim's order and still supports it
+  assert.ok(judgeArticle(parseGeneral('William Shakespeare wrote Hamlet'), 'Hamlet', HAMLET).support);
+});
+
+test('the relation must apply to the claimed value, in order', () => {
+  // "Canada ... capital of Ontario" is not "capital of Canada"
+  assert.equal(judgeArticle(parseGeneral('Toronto is the capital of Canada'), 'Toronto', TORONTO)?.support ?? null, null);
+  // three of four words ("largest ... Solar System", but a crater) is not support for a short claim
+  assert.equal(judgeArticle(parseGeneral('Mars is the largest planet in the Solar System'), 'Mars', CRATER)?.support ?? null, null);
+});
+
+test('another value beside the same relation contradicts', () => {
+  const syd = judgeArticle(parseGeneral('Sydney is the capital of Australia'), 'Australia', AUSTRALIA);
+  assert.equal(syd?.support ?? null, null);
+  const t = judgeArticle(parseGeneral('The Titanic sank in 1915'), 'Titanic', TITANIC);
+  assert.deepEqual(t.contra.other, ['1912']);
+  // a passive "written by X" puts the rival author where an active claim has its own
+  assert.ok(judgeArticle(parseGeneral('Charles Dickens wrote Hamlet'), 'Hamlet', HAMLET)?.contra);
+});
+
+test('myth entries: a claim on the topic states the myth unless it denies a negated correction', () => {
+  const entries = [
+    { text: 'Sugar does not cause hyperactivity in children. Double-blind trials show no difference.', page: 'p', url: 'u' },
+    { text: 'Lightning can, and often does, strike the same place twice.', page: 'p', url: 'u' },
+    { text: 'The signing of the Declaration of Independence did not occur on 4 July 1776.', page: 'p', url: 'u' },
+  ];
+  assert.ok(matchMyth(parseGeneral('Sugar causes hyperactivity in children'), entries).text.startsWith('Sugar'));
+  assert.ok(matchMyth(parseGeneral('Lightning never strikes the same place twice'), entries).text.startsWith('Lightning'));
+  // the entry corrects a date the claim does not give
+  assert.equal(matchMyth(parseGeneral('The Declaration of Independence was signed in 1776'), entries), null);
+});

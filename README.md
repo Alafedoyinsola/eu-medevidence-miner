@@ -6,7 +6,7 @@ European clinical evidence, read live from the official registers, for Telegraph
 | Endpoint | Intent | Sources |
 |---|---|---|
 | `/trials?question=` | `RESEARCH_QUERY_GENERAL` | EU CTIS (euclinicaltrials.eu), ISRCTN |
-| `/authorisation?claim=` | `FACT_CHECK_GENERAL` | EMA register of centrally authorised medicines, Drugs@FDA and FDA labels (openFDA), PubMed systematic reviews |
+| `/authorisation?claim=` | `FACT_CHECK_GENERAL` | EMA register of centrally authorised medicines, Drugs@FDA and FDA labels (openFDA), PubMed systematic reviews, English Wikipedia |
 
 Registered on Telegraph as miner **#6391** (`euromed-evidence`) for those two Intents.
 The server also answers `/label?content=&fields=` (EMA EPAR SmPC set against the FDA label, via
@@ -52,6 +52,25 @@ contraindications that only the EU SmPC lists.
   `Misleading`. One review, or trials only, never gives a flat `True` or `False`. Every answer cites
   the PMIDs and quotes the sentence it relied on, and says it is an automated reading of the
   authors' conclusions.
+
+- *General claims* (anything else, and health claims with no on-topic review), on English Wikipedia:
+  - *Popular myths*: a claim on the topic of an entry in Wikipedia's lists of common misconceptions
+    (science, history, arts, Middle Ages) is the myth that entry corrects. *"Humans only use 10% of
+    their brains"* → `False`, *"Lightning never strikes the same place twice"* → `False`, with the
+    entry quoted. An entry that corrects a date or number the claim does not give is not used.
+  - *Facts*: the articles the claim is about (its title words are in the claim). A sentence that states
+    every part of the claim, with names and numbers matching exactly and in the claim's order ("capital of
+    Canada", not "Canada … capital of Ontario"; passive "written by" allowed), supports it. A sentence
+    with the same relation and another name or number beside it, on the same side, contradicts it:
+    *"Barcelona is the capital of Spain"* → `False`, *"The Titanic sank in 1915"* → `False` (1912).
+    Qualifiers ("mainly", "largest", "first") must appear in the supporting sentence, sentences that call
+    the claim a myth or questionable never support it, and an article's lead outweighs its body. A
+    contradiction found only deep in an article is not judged on.
+  - If Wikipedia or PubMed cannot be read the answer is `Unverified` and says so, never an error.
+
+  Measured on 72 general claims with known answers in four sets, the last 16 never used while
+  building it: no `True`/`False`-side verdict contradicted the known answer; 52 were judged correctly and 20 were
+  `Unverified` (on the last set, 9 judged and 7 `Unverified`).
 
 Anything else, including claims with no on-topic review, is `Unverified`, never guessed. On a check
 set of 34 claims (18 used while building it, 16 held out) no `True`/`False`-side verdict contradicted

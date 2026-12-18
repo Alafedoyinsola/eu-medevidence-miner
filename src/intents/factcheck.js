@@ -2,12 +2,14 @@
 //  - claims about a medicine's EU marketing authorisation, checked against EMA's register of
 //    centrally authorised medicines (status, dates, orphan/conditional/biosimilar flags, indication);
 //  - claims about FDA approval, checked against Drugs@FDA and the FDA label (fdacheck.js);
-//  - health-effect claims ("X prevents Y"), judged on PubMed review conclusions (evidence.js).
+//  - health-effect claims ("X prevents Y"), judged on PubMed review conclusions (evidence.js);
+//  - any other claim, judged on Wikipedia's misconception lists and articles (general.js).
 // Anything else is answered "Unverified", never guessed.
 import { clip, InputError } from '../http.js';
 import { findMedicines, medicineVocabulary, norm } from '../sources/ema.js';
 import { evidenceCheck, parseEffectClaim } from './evidence.js';
 import { FDA_CLAIM, fdaCheck } from './fdacheck.js';
+import { generalCheck } from './general.js';
 
 const REGULATORY = /\b(authori[sz]\w*|approv\w*|licen[sc]\w*|ema|marketing|market|withdrawn|refused|rejected|orphan|biosimilars?|generics?|conditional\w*|suspended|additional monitoring|black triangle|exceptional circumstances|register\w*)\b/i;
 
@@ -72,12 +74,22 @@ export async function factCheck(input) {
   // "X prevents Y", "X causes Y": an effect claim, judged on published reviews, unless it is about
   // a regulatory decision (then the EMA register below is the source)
   const effect = parseEffectClaim(claim);
-  if (effect && !REGULATORY.test(claim)) return evidenceCheck(claim, effect, unverified);
+  // published reviews first; a health claim with no on-topic review may still be a listed misconception
+  const effectThenGeneral = async () => {
+    // PubMed unreadable (throttled, down): fall through to Wikipedia rather than fail the request
+    const r = await evidenceCheck(claim, effect, unverified).catch((err) => {
+      if (err?.source || err?.upstream) return null;
+      throw err;
+    });
+    return !r || r.verdict === 'Unverified' ? generalCheck(claim, unverified) : r;
+  };
+  if (effect && !REGULATORY.test(claim)) return effectThenGeneral();
 
   const name = await findMedicineIn(claim);
   if (!name) {
-    if (effect) return evidenceCheck(claim, effect, unverified);
-    return unverified('The claim names no medicine in EMA\'s register of centrally authorised medicines and states no health effect that published trial evidence could test, so it is not judged here. This checker covers EU and US medicine authorisations and the evidence for health effects.', ['https://www.ema.europa.eu/en/medicines']);
+    if (effect) return effectThenGeneral();
+    // not about a medicine or a health effect: a general claim, judged on Wikipedia
+    return generalCheck(claim, unverified);
   }
   let { matches, by, timestamp } = await findMedicines(name);
   if (!matches.length) return unverified(`"${name}" could not be matched to an EMA record.`);
