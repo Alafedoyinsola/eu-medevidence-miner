@@ -16,7 +16,8 @@ export const llmEnabled = () => Boolean(env().key && env().model);
 export const llmModel = () => env().model;
 
 /** One chat completion; returns the reply text. Throws on any failure (the caller falls back). */
-export async function chat(messages, { timeoutMs = 30000, maxTokens = 600 } = {}) {
+// maxTokens is generous: on reasoning models (gpt-oss, qwen3) hidden reasoning counts against it
+export async function chat(messages, { timeoutMs = 30000, maxTokens = 3000 } = {}) {
   const { key, model, base } = env();
   if (!key || !model) throw new Error('LLM not configured');
   const ctrl = new AbortController();
