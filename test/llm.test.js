@@ -41,3 +41,13 @@ test('the model is off without a key and model, and talks OpenAI-compatible JSON
     for (const k of ['LLM_API_KEY', 'LLM_MODEL', 'LLM_BASE_URL']) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
   }
 });
+
+test('a rewrite that reads as the opposite verdict is not used', async () => {
+  const { agreesWith } = await import('../src/intents/llmverdict.js');
+  assert.equal(agreesWith('False', 'The claim is false: Madrid is the capital of Spain.'), true);
+  assert.equal(agreesWith('False', 'Barcelona is the capital of Catalonia, not of Spain.'), true);
+  assert.equal(agreesWith('False', 'The claim is true: Barcelona is a capital.'), false);
+  assert.equal(agreesWith('True', 'The claim is accurate: it opened in 1937.'), true);
+  assert.equal(agreesWith('True', 'The claim is false.'), false);
+  assert.equal(agreesWith('Mixed', 'Partly true, partly false.'), true);
+});

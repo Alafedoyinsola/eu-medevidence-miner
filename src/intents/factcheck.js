@@ -12,8 +12,8 @@ import { findMedicines, medicineVocabulary, norm } from '../sources/ema.js';
 import { evidenceCheck, parseEffectClaim } from './evidence.js';
 import { FDA_CLAIM, fdaCheck } from './fdacheck.js';
 import { generalCheck } from './general.js';
-import { llmVerdict } from './llmverdict.js';
-import { llmEnabled } from '../sources/llm.js';
+import { llmRewrite, llmVerdict } from './llmverdict.js';
+import { llmEnabled, llmModel } from '../sources/llm.js';
 
 const REGULATORY = /\b(authori[sz]\w*|approv\w*|licen[sc]\w*|ema|marketing|market|withdrawn|refused|rejected|orphan|biosimilars?|generics?|conditional\w*|suspended|additional monitoring|black triangle|exceptional circumstances|register\w*)\b/i;
 
@@ -160,12 +160,34 @@ async function rulesCheck(input) {
  * fails or cannot decide leaves the rule-based answer in place.
  */
 export async function factCheck(input) {
+  const t0 = Date.now();
+  const out = await decide(input).catch((err) => {
+    console.log(JSON.stringify({ fc: clip(input?.claim ?? input?.query ?? '', 300), error: err.message, ms: Date.now() - t0 }));
+    throw err;
+  });
+  // one line per claim in the host's private log: what was asked, what was answered, by which path
+  console.log(JSON.stringify({ fc: clip(out.result.claim, 300), verdict: out.result.verdict, by: out.by, ms: Date.now() - t0 }));
+  return out.result;
+}
+
+async function decide(input) {
   const r = await rulesCheck(input);
-  if (r.verdict !== 'Unverified' || !llmEnabled()) return r;
+  if (!llmEnabled()) return { result: r, by: 'rules' };
+  if (r.verdict !== 'Unverified') {
+    // keep the rule verdict and its sources; have the model state it plainly, correct fact first
+    if (/could not be read/i.test(r.reasoning)) return { result: r, by: 'rules' };
+    const text = await llmRewrite(r.claim, r).catch((err) => {
+      console.error('LLM rewrite failed:', err.message);
+      return null;
+    });
+    if (!text) return { result: r, by: 'rules' };
+    const reasoning = `${text} Verdict from this service's own check of the source; wording by a language model (${llmModel()}).`;
+    return { result: { ...r, brief: clip(`${r.verdict}: ${text}`, 80), answer: `${r.verdict}. ${reasoning}`, reasoning }, by: 'rules+rewrite' };
+  }
   const m = await llmVerdict(r.claim, r).catch((err) => {
     console.error('LLM verdict failed:', err.message);
     return null;
   });
-  if (!m || m.verdict === 'Unverified') return r;
-  return { claim: r.claim, verdict: m.verdict, brief: clip(`${m.verdict}: ${m.reasoning}`, 80), answer: `${m.verdict}. ${m.reasoning}`, reasoning: m.reasoning, sources: m.sources };
+  if (!m || m.verdict === 'Unverified') return { result: r, by: m ? 'model-unverified' : 'rules' };
+  return { result: { claim: r.claim, verdict: m.verdict, brief: clip(`${m.verdict}: ${m.reasoning}`, 80), answer: `${m.verdict}. ${m.reasoning}`, reasoning: m.reasoning, sources: m.sources }, by: 'model' };
 }

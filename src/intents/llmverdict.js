@@ -57,6 +57,39 @@ export function parseReply(text) {
   return { verdict, reasoning, cited, general: /general/i.test(String(j.basis ?? '')) };
 }
 
+const REWRITE = `You rewrite a fact-check result in plain English. The verdict is fixed: do not change it or argue with it.
+Write two or three sentences. The first states plainly whether the claim is true or false and gives the correct fact (for example "The claim is false: Madrid, not Barcelona, is the capital of Spain."). The next names the source and quotes or paraphrases what it says, using only the record you are given. Add no facts that are not in the record.
+Reply with JSON only: {"reasoning": "..."}`;
+
+const SAYS_TRUE = /\b(?:is|are|was|were) (?:true|accurate|correct)\b|\bthe claim holds\b/i;
+const SAYS_FALSE = /\b(?:false|incorrect|inaccurate|wrong|not true|not accurate|not correct)\b/i;
+
+/** Does the first sentence of `text` agree with `verdict`'s side? (Mixed / Misleading: anything goes.) */
+export function agreesWith(verdict, text) {
+  const first = String(text).split(/(?<=[.!?])\s/)[0];
+  if (/^(True|Mostly True)$/.test(verdict)) return !SAYS_FALSE.test(first);
+  if (/^(False|Mostly False)$/.test(verdict)) return SAYS_FALSE.test(first) || !SAYS_TRUE.test(first);
+  return true;
+}
+
+/**
+ * Plain-English reasoning for a verdict the rule-based checks reached, written by the model from that
+ * check's own record. The verdict is kept; a rewrite that reads as the opposite verdict is dropped.
+ * Returns the new reasoning, or null (the caller keeps its own).
+ */
+export async function llmRewrite(claim, result) {
+  return cached(`llmrw|${claim}|${result.verdict}`, 6 * 3600_000, async () => {
+    const user = `Claim: ${claim}\nVerdict: ${result.verdict}\nRecord from the check: ${clip(result.reasoning, 1400)}`;
+    const text = String(await chat([{ role: 'system', content: REWRITE }, { role: 'user', content: user }], { maxTokens: 1500 }))
+      .replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '');
+    const m = text.match(/\{[\s\S]*\}/);
+    let reasoning;
+    try { reasoning = String(JSON.parse(m?.[0] ?? '').reasoning ?? '').trim(); } catch { return null; }
+    if (reasoning.length < 20 || reasoning.length > 900 || !agreesWith(result.verdict, reasoning)) return null;
+    return reasoning;
+  });
+}
+
 /**
  * The model's verdict on `claim`, or null (no evidence, no usable reply, the model failing): the
  * caller then keeps its own answer. `prior` is the rule-based Unverified answer, passed on as context.

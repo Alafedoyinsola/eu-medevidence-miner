@@ -100,6 +100,12 @@ these in the host's environment (on Render: the service's *Environment* page), n
 | `LLM_MODEL` | the model id exactly as the provider lists it |
 | `LLM_BASE_URL` | the API root; default `https://api.groq.com/openai/v1`. Google AI Studio: `https://generativelanguage.googleapis.com/v1beta/openai`. OpenRouter: `https://openrouter.ai/api/v1` |
 
+With a model configured, verdicts the rules reach (EMA, FDA, PubMed, Wikipedia) are also reworded
+by it: the verdict and sources stay the rule check's own, the model only restates the check's record
+in plain English with the correct fact first, and a rewording that reads as the opposite verdict is
+discarded. Each fact check writes one log line to the host's log (`{"fc": claim, "verdict", "by":
+rules | rules+rewrite | model, "ms"}`), so the claims the node sends can be reviewed there.
+
 With no key or no model the step is off. Each claim makes at most one model call (temperature 0,
 30-second limit), and replies are cached for 6 hours.
 
