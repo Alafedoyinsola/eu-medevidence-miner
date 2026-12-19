@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { test } from 'node:test';
+import { chat, llmEnabled } from '../src/sources/llm.js';
+import { parseReply } from '../src/intents/llmverdict.js';
+
+test('a model reply becomes a verdict only when it is well formed', () => {
+  const r = parseReply('<think>hmm</think>```json\n{"verdict":"false","basis":"evidence","reasoning":"The claim is false: it opened in 1973 [1].","cited":[1]}\n```');
+  assert.deepEqual(r, { verdict: 'False', reasoning: 'The claim is false: it opened in 1973 [1].', cited: [1], general: false });
+  assert.equal(parseReply('{"verdict":"Probably","reasoning":"Something long enough"}'), null); // not a verdict
+  assert.equal(parseReply('The claim is true.'), null); // no JSON
+  assert.equal(parseReply('{"verdict":"True","reasoning":""}'), null); // no reasoning
+  assert.equal(parseReply('{"verdict":"True","basis":"general knowledge","reasoning":"Widely documented."}').general, true);
+});
+
+test('the model is off without a key and model, and talks OpenAI-compatible JSON when on', async () => {
+  const saved = { ...process.env };
+  delete process.env.LLM_API_KEY;
+  assert.equal(llmEnabled(), false);
+  let seen;
+  const srv = createServer((req, res) => {
+    let b = '';
+    req.on('data', (d) => (b += d));
+    req.on('end', () => {
+      seen = { auth: req.headers.authorization, url: req.url, body: JSON.parse(b) };
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }));
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    Object.assign(process.env, { LLM_API_KEY: 'test-key', LLM_MODEL: 'm1', LLM_BASE_URL: `http://127.0.0.1:${srv.address().port}/v1/` });
+    assert.equal(llmEnabled(), true);
+    assert.equal(await chat([{ role: 'user', content: 'hi' }]), 'ok');
+    assert.equal(seen.url, '/v1/chat/completions');
+    assert.equal(seen.auth, 'Bearer test-key');
+    assert.equal(seen.body.model, 'm1');
+    assert.equal(seen.body.temperature, 0);
+  } finally {
+    srv.close();
+    for (const k of ['LLM_API_KEY', 'LLM_MODEL', 'LLM_BASE_URL']) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
+  }
+});

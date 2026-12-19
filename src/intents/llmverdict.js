@@ -1,0 +1,85 @@
+// A claim the rule-based checks could not settle, read by a language model. The miner fetches the
+// evidence itself (Wikipedia articles about the claim, plus whatever the rule-based checks found in
+// EMA, FDA or PubMed records), numbers it, and asks the model for a verdict that cites it. The model
+// writes the verdict; it never fetches anything, and a verdict it cannot ground is labelled as such.
+import { cached, clip } from '../http.js';
+import { chat, llmModel } from '../sources/llm.js';
+import { articleText, search } from '../sources/wikipedia.js';
+
+export const VERDICTS = ['True', 'Mostly True', 'Mixed', 'Misleading', 'Mostly False', 'False', 'Unverified'];
+
+const STOP = new Set('the a an and or of in on at to for by with from is are was were be been being has have had it its this that these those as than then into about over under not no yes their his her they he she we you i our your which who whom what when where why how also more most less least very can could would should may might will shall do does did'.split(' '));
+const words = (s) => (String(s).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !STOP.has(w) && (w.length > 2 || /\d/.test(w)));
+const sentences = (t) => t.replace(/\s+/g, ' ').split(/(?<=[.!?])\s+(?=[A-Z0-9"“(])/);
+
+/** Up to four on-topic Wikipedia passages: each article's opening and its sentences closest to the claim. */
+export async function wikipediaEvidence(claim) {
+  const caps = (claim.match(/\b[A-Z][\p{L}\d'’-]+(?:\s+(?:of|the|de|van|von|da|and|&)?\s*[A-Z][\p{L}\d'’-]+)*/gu) ?? []).filter((n, i) => i > 0 || n.split(/\s+/).length > 1);
+  const lists = await Promise.all([search(claim, 3), ...caps.slice(0, 2).map((n) => search(n, 1))]);
+  const titles = [...new Set(lists.flat())].slice(0, 4);
+  const arts = (await Promise.all(titles.map((t) => articleText(t).catch(() => null)))).filter(Boolean);
+  const cw = new Set(words(claim));
+  return arts.map((a) => {
+    const paras = a.text.split('\n').map((p) => p.trim()).filter((p) => p.length > 40);
+    const lead = clip(paras.slice(0, 2).join(' '), 900);
+    const scored = sentences(paras.slice(2).join(' '))
+      .filter((s) => s.length > 30 && s.length < 500)
+      .map((s) => ({ s, n: new Set(words(s).filter((w) => cw.has(w))).size }))
+      .filter((x) => x.n >= 2)
+      .sort((x, y) => y.n - x.n)
+      .slice(0, 4)
+      .map((x) => x.s);
+    return { title: `Wikipedia: ${a.title}`, url: a.url, text: clip([lead, ...scored].join(' … '), 1800) };
+  }).filter((e) => e.text.length > 60);
+}
+
+const SYSTEM = `You are a careful fact-checker. You judge one claim using the numbered evidence passages you are given.
+Rules:
+- Base the verdict on the evidence. Cite the passages you rely on as [1], [2] and so on.
+- If the evidence does not address the claim but the claim concerns a widely documented, stable fact you are certain of, you may still judge it; then set "basis" to "general knowledge" and say so.
+- If neither the evidence nor certain general knowledge settles it (opinions, predictions, private or very recent events, vague text that is not a claim), answer "Unverified".
+- Verdicts: True (accurate), Mostly True (accurate apart from a minor detail), Mixed (parts true, parts false), Misleading (literally true but gives a false impression), Mostly False (contains a true element but is wrong on its main point), False (wrong), Unverified.
+- For a compound claim, every part must hold for True.
+Reply with JSON only, no other text:
+{"verdict": "...", "basis": "evidence" or "general knowledge", "reasoning": "two or three sentences: first state plainly whether the claim is true or false and the correct fact, then the supporting text with its citation", "cited": [numbers]}`;
+
+/** Parse the model's reply; null when it is not a usable verdict. */
+export function parseReply(text) {
+  const body = String(text).replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '');
+  const m = body.match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  let j;
+  try { j = JSON.parse(m[0]); } catch { return null; }
+  const verdict = VERDICTS.find((v) => v.toLowerCase() === String(j.verdict ?? '').trim().toLowerCase());
+  const reasoning = String(j.reasoning ?? '').trim();
+  if (!verdict || reasoning.length < 10) return null;
+  const cited = (Array.isArray(j.cited) ? j.cited : []).map(Number).filter(Number.isInteger);
+  return { verdict, reasoning, cited, general: /general/i.test(String(j.basis ?? '')) };
+}
+
+/**
+ * The model's verdict on `claim`, or null (no evidence, no usable reply, the model failing): the
+ * caller then keeps its own answer. `prior` is the rule-based Unverified answer, passed on as context.
+ */
+export async function llmVerdict(claim, prior) {
+  return cached(`llm|${claim}`, 6 * 3600_000, async () => {
+    const wiki = await wikipediaEvidence(claim).catch(() => []);
+    const ev = [...wiki];
+    // what the register / review checks found is evidence too ("no EMA record for X" is a finding)
+    if (prior?.reasoning && !/could not be read/i.test(prior.reasoning)) {
+      ev.push({ title: 'Checks of official registers and PubMed by this service', url: prior.sources?.[0], text: clip(prior.reasoning, 900) });
+    }
+    const user = `Claim: ${claim}\n\nEvidence:\n${ev.length ? ev.map((e, i) => `[${i + 1}] ${e.title}\n${e.text}`).join('\n\n') : '(none found)'}`;
+    const reply = parseReply(await chat([{ role: 'system', content: SYSTEM }, { role: 'user', content: user }]));
+    if (!reply) return null;
+    if (reply.verdict === 'Unverified') return { ...reply, sources: ev.map((e) => e.url).filter(Boolean).slice(0, 3) };
+    const used = reply.cited.map((n) => ev[n - 1]).filter(Boolean);
+    const sources = [...new Set((used.length ? used : ev).map((e) => e.url).filter(Boolean))].slice(0, 4);
+    const note = reply.general || !used.length
+      ? ` The passages retrieved do not state this directly; the verdict rests on the model's general knowledge (${llmModel()}).`
+      : ` Verdict written by a language model (${llmModel()}) from the cited text, which this service fetched itself.`;
+    // citations refer to the numbered passages; name them so the reasoning reads on its own
+    const named = reply.reasoning.replace(/\[(\d+)\]/g, (s, n) => (ev[n - 1] ? `[${ev[n - 1].title}]` : ''));
+    return { verdict: reply.verdict, reasoning: `${named}${note}`, sources };
+  });
+}

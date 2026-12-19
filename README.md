@@ -72,7 +72,15 @@ contraindications that only the EU SmPC lists.
   building it: no `True`/`False`-side verdict contradicted the known answer; 52 were judged correctly and 20 were
   `Unverified` (on the last set, 9 judged and 7 `Unverified`).
 
-Anything else, including claims with no on-topic review, is `Unverified`, never guessed. On a check
+- *Claims none of the above settles*, read by a language model, **only when one is configured**
+  (see [Optional language model](#optional-language-model)). The service fetches the evidence itself
+  (the opening and the closest sentences of up to four Wikipedia articles about the claim, plus what
+  the EMA, FDA and PubMed checks found), numbers it, and the model returns a verdict citing it. The
+  reasoning names the passages and says which model wrote it; a verdict that rests on the model's
+  general knowledge, not on the passages, says so. A model that fails, times out or replies badly
+  leaves the rule-based answer in place, so the miner never errors because of it.
+
+Without a model, anything else, including claims with no on-topic review, is `Unverified`, never guessed. On a check
 set of 34 claims (18 used while building it, 16 held out) no `True`/`False`-side verdict contradicted
 the established answer. Four of the 16 held-out claims (e.g. *"Mobile phones cause brain cancer"*,
 where reviews say "brain tumours") found no on-topic review and were `Unverified`, and
@@ -80,6 +88,20 @@ where reviews say "brain tumours") found no on-topic review and were `Unverified
 
 Failures are explicit: 400 for unreadable input, 404 when no register knows the medicine, and 502 when
 a register cannot be read. An unreachable register is never reported as "no trials" or "not authorised".
+
+## Optional language model
+
+Fact checks the rules leave `Unverified` can go to any OpenAI-compatible chat-completions API. Set
+these in the host's environment (on Render: the service's *Environment* page), never in the repo:
+
+| Variable | Value |
+|---|---|
+| `LLM_API_KEY` | the provider's API key |
+| `LLM_MODEL` | the model id exactly as the provider lists it |
+| `LLM_BASE_URL` | the API root; default `https://api.groq.com/openai/v1`. Google AI Studio: `https://generativelanguage.googleapis.com/v1beta/openai`. OpenRouter: `https://openrouter.ai/api/v1` |
+
+With no key or no model the step is off. Each claim makes at most one model call (temperature 0,
+30-second limit), and replies are cached for 6 hours.
 
 ## Not covered
 

@@ -3,13 +3,17 @@
 //    centrally authorised medicines (status, dates, orphan/conditional/biosimilar flags, indication);
 //  - claims about FDA approval, checked against Drugs@FDA and the FDA label (fdacheck.js);
 //  - health-effect claims ("X prevents Y"), judged on PubMed review conclusions (evidence.js);
-//  - any other claim, judged on Wikipedia's misconception lists and articles (general.js).
+//  - any other claim, judged on Wikipedia's misconception lists and articles (general.js);
+//  - a claim none of these settles, read by a language model over the fetched evidence, when one is
+//    configured (llmverdict.js).
 // Anything else is answered "Unverified", never guessed.
 import { clip, InputError } from '../http.js';
 import { findMedicines, medicineVocabulary, norm } from '../sources/ema.js';
 import { evidenceCheck, parseEffectClaim } from './evidence.js';
 import { FDA_CLAIM, fdaCheck } from './fdacheck.js';
 import { generalCheck } from './general.js';
+import { llmVerdict } from './llmverdict.js';
+import { llmEnabled } from '../sources/llm.js';
 
 const REGULATORY = /\b(authori[sz]\w*|approv\w*|licen[sc]\w*|ema|marketing|market|withdrawn|refused|rejected|orphan|biosimilars?|generics?|conditional\w*|suspended|additional monitoring|black triangle|exceptional circumstances|register\w*)\b/i;
 
@@ -60,7 +64,7 @@ async function findMedicineIn(claim) {
   return best ? vocab.get(best) : null;
 }
 
-export async function factCheck(input) {
+async function rulesCheck(input) {
   const claim = String(input.claim ?? input.query ?? '').trim();
   if (!claim) throw new InputError('claim is required');
   if (claim.length > 600) throw new InputError('claim is longer than 600 characters');
@@ -148,4 +152,20 @@ export async function factCheck(input) {
   const lines = results.map((r) => `${r.ok ? 'Holds' : 'Does not hold'}: ${r.key}${r.key === 'indication' ? ` ("${ind.phrase}")` : ''} - ${r.detail}.`);
   const reasoning = `Checked against EMA's register of centrally authorised medicines (data as of ${timestamp ?? 'today'}), matching "${name}" by ${by}. ${lines.join(' ')}${by === 'substance' && matches.length > 1 ? ` ${matches.length} EU products contain this substance; the claim holds if any of them matches.` : ''} Nationally authorised products are not covered.`;
   return { claim, verdict, brief: clip(`${verdict}: ${name}, EMA register`, 80), answer: `${verdict}. ${reasoning}`, reasoning, sources, medicine: name, checks: results };
+}
+
+/**
+ * Rule-based checks first: they are exact and quote their record. A claim they leave Unverified goes
+ * to the language model with the evidence fetched here, when a model is configured. A model that
+ * fails or cannot decide leaves the rule-based answer in place.
+ */
+export async function factCheck(input) {
+  const r = await rulesCheck(input);
+  if (r.verdict !== 'Unverified' || !llmEnabled()) return r;
+  const m = await llmVerdict(r.claim, r).catch((err) => {
+    console.error('LLM verdict failed:', err.message);
+    return null;
+  });
+  if (!m || m.verdict === 'Unverified') return r;
+  return { claim: r.claim, verdict: m.verdict, brief: clip(`${m.verdict}: ${m.reasoning}`, 80), answer: `${m.verdict}. ${m.reasoning}`, reasoning: m.reasoning, sources: m.sources };
 }
