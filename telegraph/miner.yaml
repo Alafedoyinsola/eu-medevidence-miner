@@ -2,7 +2,7 @@ version: "1"
 kind: miner
 slug: euromed-evidence
 protocol: generic
-name: EuroMed Evidence (EU/UK trial registers, EMA authorisation fact checks)
+name: EuroMed Evidence (EU/UK trial registers; sourced fact checks)
 base_url: https://euromed-evidence.onrender.com
 description: >-
   European clinical evidence read live from the official registers at request
@@ -13,14 +13,21 @@ description: >-
   filtered by country, phase and recruitment status, with EU CT / ISRCTN
   numbers, status, phase, countries, sponsor, enrolment and primary endpoint.
   The UK and Switzerland are not in CTIS, so their trials come from ISRCTN.
-  Fact checks of claims about a medicine's EU marketing authorisation are
-  judged on EMA's register of centrally authorised medicines alone (status,
-  authorisation and withdrawal dates, holder, INN, orphan, conditional,
-  biosimilar, generic and additional-monitoring flags, and the authorised
-  indication); anything else is answered Unverified, and a register that
-  cannot be read is an error, never "no trials" or "not authorised".
-  Nationally authorised medicines and trials registered only on
-  ClinicalTrials.gov are not covered.
+  Fact checks of any factual claim, with a verdict from True to False, the
+  reasoning and the sources: claims about a medicine's EU marketing
+  authorisation are judged on EMA's register of centrally authorised
+  medicines (status, dates, holder, orphan, conditional, biosimilar, generic
+  and additional-monitoring flags, authorised indication); FDA approval
+  claims on Drugs@FDA and FDA labels; health-effect claims ("X prevents Y")
+  on PubMed systematic reviews and trials; and general claims (history,
+  science, geography, people, technology) on Wikipedia's misconception lists
+  and articles. Claims the rule-based checks cannot settle are read by a
+  language model over evidence the service fetches itself, and the answer
+  names the model and says when a verdict rests on general knowledge.
+  Opinions, predictions and text that is not a claim are Unverified. A trial
+  register that cannot be read is an error, never "no trials". Nationally
+  authorised medicines and trials registered only on ClinicalTrials.gov are
+  not covered.
 
 docs:
   repository: https://github.com/Alafedoyinsola/eu-medevidence-miner
@@ -79,13 +86,15 @@ endpoints:
     method: GET
     intents: [FACT_CHECK_GENERAL]
     description: >-
-      FACT_CHECK_GENERAL for claims about a medicine's EU marketing
-      authorisation: authorised / withdrawn / suspended / refused, orphan,
-      conditional, biosimilar, generic or additional-monitoring status, the
-      year of authorisation, and whether the authorised indication covers a
-      named use. Pass ?claim=. Verdict from EMA's register with the record
-      quoted in reasoning; claims about other regulators or naming no EU
-      medicine are Unverified.
+      FACT_CHECK_GENERAL for any factual claim. Pass ?claim= with the claim
+      as given, e.g. "Ozempic is authorised in the EU for type 2 diabetes",
+      "Vitamin C prevents the common cold" or "The Golden Gate Bridge opened
+      in 1937". Returns verdict (True, Mostly True, Mixed, Misleading, Mostly
+      False, False or Unverified), reasoning that states the correct fact
+      first and quotes or cites its source, and source URLs. Sources: EMA's
+      register, Drugs@FDA and FDA labels, PubMed reviews, English Wikipedia;
+      a language model writes the verdict only for claims these rules leave
+      open. Opinions and text that is not a claim are Unverified.
     params:
       query:
         required:
@@ -133,7 +142,7 @@ output_schema:
       description: "/authorisation: the verdict."
     reasoning:
       type: string
-      description: "/authorisation: what EMA's register records and which part of the claim it supports."
+      description: "/authorisation: the correct fact first, then the quoted or cited evidence (EMA, FDA, PubMed or Wikipedia) and, for a model-written verdict, which model wrote it."
     error:
       type: string
     message:
