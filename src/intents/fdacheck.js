@@ -4,7 +4,8 @@ import { clip } from '../http.js';
 import { fdaApprovals, fdaLabel } from '../sources/us.js';
 import { coverage } from './coverage.js';
 
-export const FDA_CLAIM = /\b(fda|food and drug administration|u\.?s\.? (?:regulators?|approval)|in the (?:us|u\.s\.|united states))\b/i;
+// "in the US" alone is not about the FDA ("Inflation in the US reached 9.1%"): it needs an approval word
+export const FDA_CLAIM = /\b(fda|food and drug administration|u\.?s\.? (?:regulators?|approval))\b|\b(?:approv|licens|authori[sz])\w*\b.{0,60}\bin the (?:us|u\.s\.|united states)\b/i;
 const NEG = /\b(not|never|no longer|isn't|is not|hasn't|has not|wasn't|was not|without|yet to be|unapproved)\b/i;
 
 /** The medicine a claim is about: "X was approved by the FDA ..." or "the FDA approved X ...". */

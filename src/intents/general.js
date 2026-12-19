@@ -162,8 +162,15 @@ export function judgeArticle(c, title, text) {
     const ok = (p) => p >= 0 && dist(p) <= reach && dist(p) < keyDist && sideOk(p);
     // a year is contradicted only by another year, a measure by another measure
     const isYear = (w) => /^(?:1[0-9]{3}|20[0-9]{2})$/.test(w);
+    // ... and in the same clause as the relation: not "introduced the transformer, based on the
+    // attention mechanism proposed in 2014"
+    const clauses = s.split(/[,;:()–—]/);
+    const sameClause = (w) => clauses.some((cl) => {
+      const cs = seq(cl); // normalised like the claim's terms ("sank" -> "sink")
+      return cs.includes(w) && anchors.some((a) => cs.some((x) => x === a || (x.startsWith(a) && x.length - a.length <= 3)));
+    });
     const other = isNum(keys[0])
-      ? sSeq.filter((w, p) => isNum(w) && !c.nums.includes(w) && isYear(w) === isYear(keys[0]) && ok(p))
+      ? sSeq.filter((w, p) => isNum(w) && !c.nums.includes(w) && isYear(w) === isYear(keys[0]) && ok(p) && (!anchors.length || sameClause(w)))
       : names(s).filter((n) => !titleSet.has(n) && !c.terms.includes(n) && !MONTHS.test(n) && !DEMONYM.test(n) && ok(at(n)));
     if (other.length && (!out.contra || (lead && !out.contra.lead))) out.contra = { s, lead, other };
   });
@@ -208,7 +215,9 @@ async function judgeGeneral(claim, unverified) {
   // "Mercury (planet)", "São Gonçalo, Rio de Janeiro": the subject is before the bracket or comma
   const about = titles.filter((t) => {
     const tt = terms(t.replace(/\s*\(.*\)\s*$/, '').split(',')[0]);
-    return tt.length && tt.filter((x) => hasTerm(claimSet, x)).length / tt.length >= 0.67;
+    // a number in the title must be the claim's: "GPT-2" is not about GPT-3
+    const ownNums = (t.match(/\d+/g) ?? []).every((n) => new RegExp(`(?<!\\d)${n}(?!\\d)`).test(claim));
+    return ownNums && tt.length && tt.filter((x) => hasTerm(claimSet, x)).length / tt.length >= 0.67;
   }).slice(0, 3);
   const articles = await Promise.all(about.map((t) => articleText(t)));
   const found = articles.filter(Boolean).map((a) => ({ a, j: judgeArticle(c, a.title, a.text) })).filter((f) => f.j);
