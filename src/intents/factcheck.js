@@ -11,6 +11,7 @@ import { clip, InputError } from '../http.js';
 import { findMedicines, medicineVocabulary, norm } from '../sources/ema.js';
 import { evidenceCheck, parseEffectClaim } from './evidence.js';
 import { FDA_CLAIM, fdaCheck } from './fdacheck.js';
+import { LABEL_REQUEST, labelCheck } from './labelcheck.js';
 import { generalCheck } from './general.js';
 import { llmRewrite, llmVerdict } from './llmverdict.js';
 import { llmEnabled, llmModel } from '../sources/llm.js';
@@ -71,6 +72,11 @@ async function rulesCheck(input) {
   const unverified = (reasoning, sources = []) => ({ claim, verdict: 'Unverified', brief: 'Unverified', answer: `Unverified. ${reasoning}`, reasoning, sources });
 
   const euWords = /\b(eu|europe|european|ema)\b/i.test(claim);
+  // 'verify the FDA label for X': answered from the label itself
+  if (LABEL_REQUEST.test(claim) && !euWords) {
+    const l = await labelCheck(claim);
+    if (l) return l;
+  }
   if (FDA_CLAIM.test(claim) && !euWords) return fdaCheck(claim, unverified);
   if (/\b(health canada|mhra|tga|pmda|nmpa)\b/i.test(claim) && !euWords) {
     return unverified('This checker covers the EMA (EU) and FDA (US) registers and published trial evidence. The claim is about another regulator, so it is not judged here.');
@@ -171,8 +177,9 @@ export async function factCheck(input) {
 }
 
 async function decide(input) {
-  const r = await rulesCheck(input);
-  if (!llmEnabled()) return { result: r, by: 'rules' };
+  const { noRewrite, ...r } = await rulesCheck(input);
+  // a label answer lists the label's own fields; rewording would only lose them
+  if (!llmEnabled() || noRewrite) return { result: r, by: noRewrite ? 'label' : 'rules' };
   if (r.verdict !== 'Unverified') {
     // keep the rule verdict and its sources; have the model state it plainly, correct fact first
     if (/could not be read/i.test(r.reasoning)) return { result: r, by: 'rules' };

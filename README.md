@@ -37,13 +37,19 @@ It also lists the documented differences: the US label has a thyroid C-cell tumo
 warning and an MTC/MEN 2 contraindication, and the EU SmPC has neither. For Xarelto it finds seven
 contraindications that only the EU SmPC lists.
 
-**Fact checks.** Three kinds of claim, each judged on one public source:
+**Fact checks.** Each kind of claim is judged on its own public source:
 
 - *EU authorisation*: *"Ozempic is authorised in the EU for weight loss in adolescents"* → `False`, with
   the authorised indication quoted from EMA's register. *"Humira biosimilars are available in Europe"* →
   `True`, judged on the other EU products of adalimumab.
 - *FDA approval*: *"Ozempic was approved by the FDA in 2017"* → `True` (NDA209637, 2017-12-05, Drugs@FDA);
   *"approved for X"* is checked against the current FDA label's indications.
+- *FDA label requests*: *"The official US FDA product label for omeprazole: verify its generic name, route,
+  labeler, effective date, indications and major warnings"* is answered from the original application's
+  current prescription label (openFDA drug/label, the DailyMed SPL): Crestor for rosuvastatin, Prilosec
+  for omeprazole, with generic name, brand, route, labeler, effective date and the indications, boxed or
+  major warnings and contraindications quoted. A route the request states is checked (*"the FDA label for
+  Crestor says it is given by intravenous injection"* → `False`). Not dosing advice.
 - *Health effects*: *"Vitamin C prevents the common cold"* → `False`, *"Smoking causes lung cancer"* →
   `True`. The checker searches PubMed for systematic reviews and meta-analyses (randomised trials if
   there are none) whose title names both the subject and the outcome, and reads each one's

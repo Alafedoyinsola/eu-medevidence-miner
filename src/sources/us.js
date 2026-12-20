@@ -27,7 +27,7 @@ const FDA_SECTIONS = {
   adverse_reactions: 'adverse_reactions',
 };
 
-const REPACKAGER = /repack|a-s medication|proficient rx|bryant ranch|nucare|quality care|direct[_ ]?rx|pd-rx|henry schein|preferred pharmaceuticals|lake erie|northwind|asclemed|medsource|aphena|rebel distributors|stat rx|unit dose services|denton pharma|golden state medical|medvantx|safecor|major pharmaceuticals|cardinal health/i;
+const REPACKAGER = /repack|advanced rx|a-s medication|proficient rx|bryant ranch|nucare|quality care|direct[_ ]?rx|pd-rx|henry schein|preferred pharmaceuticals|lake erie|northwind|asclemed|medsource|aphena|rebel distributors|stat rx|unit dose services|denton pharma|golden state medical|medvantx|safecor|major pharmaceuticals|cardinal health/i;
 
 const first = (v) => (Array.isArray(v) ? v[0] : v) ?? null;
 const ymd = (s) => (s && /^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6)}` : s ?? null);
@@ -62,15 +62,45 @@ export async function fdaApprovals(name) {
 }
 
 /** The most recent FDA label for a brand (or, failing that, a generic name). */
-export async function fdaLabel(name, wanted) {
-  const raw = await cached(`fda|${name.toLowerCase()}`, 12 * 3600_000, async () => {
+export async function fdaLabel(name, wanted, { reference = false } = {}) {
+  const raw = await cached(`fda|${reference ? `ref${reference}|` : ''}${name.toLowerCase()}`, 12 * 3600_000, async () => {
     const quoted = encodeURIComponent(`"${name}"`);
+    if (reference) {
+      // the original application's own label (NDA, then BLA), by generic then brand name: Crestor
+      // for "rosuvastatin", not whichever generic maker updated last
+      // prescription labels first: store-brand OTC labels share the NDA and crowd out the Rx one
+      const rx = encodeURIComponent('"HUMAN PRESCRIPTION DRUG"');
+      const tries = [];
+      for (const type of reference === 'otc' ? [''] : [`+AND+openfda.product_type:${rx}`, '']) {
+        for (const app of ['NDA*', 'BLA*']) for (const field of ['openfda.generic_name', 'openfda.brand_name']) tries.push({ type, app, field });
+      }
+      for (const { type, app, field } of tries) {
+        {
+          const res = await getJson('openFDA', `https://api.fda.gov/drug/label.json?search=${field}:${quoted}+AND+openfda.application_number:${app}${type}&sort=effective_time:desc&limit=25`, { allow404: true });
+          const own = (res?.results ?? []).filter((l) => !REPACKAGER.test(first(l.openfda?.manufacturer_name) ?? ''));
+          if (!own.length) continue;
+          const gen = (l) => String(first(l.openfda?.generic_name) ?? '').toLowerCase();
+          // single-ingredient products before combinations (Prilosec before Talicia for omeprazole)
+          const score = (l) => (/PRESCRIPTION/i.test(first(l.openfda?.product_type) ?? '') ? 4 : 0) + (/,| and /.test(gen(l)) ? 0 : 2) + (gen(l).startsWith(name.toLowerCase()) ? 1 : 0);
+          return { ...[...own].sort((a, b) => score(b) - score(a))[0], _matched_on: `${field} (${app.slice(0, 3)})` };
+        }
+      }
+    }
     for (const field of ['openfda.brand_name', 'openfda.generic_name']) {
       const res = await getJson('openFDA', `https://api.fda.gov/drug/label.json?search=${field}:${quoted}&sort=effective_time:desc&limit=25`, { allow404: true });
       const labels = res?.results ?? [];
       if (!labels.length) continue;
       // Repackagers republish the maker's label under their own name, often later; prefer the maker's.
       const own = labels.filter((l) => !REPACKAGER.test(first(l.openfda?.manufacturer_name) ?? ''));
+      if (reference) {
+        // the reference label: prescription before OTC, the original application (NDA/BLA) before
+        // generics (ANDA), and the name asked for as the brand before a mere generic-name match
+        const score = (l) => (/PRESCRIPTION/i.test(first(l.openfda?.product_type) ?? '') ? 4 : 0)
+          + (/^(NDA|BLA)/.test(first(l.openfda?.application_number) ?? '') ? 2 : 0)
+          + ((l.openfda?.brand_name ?? []).some((b) => b.toLowerCase() === name.toLowerCase()) ? 1 : 0);
+        const best = [...(own.length ? own : labels)].sort((a, b) => score(b) - score(a))[0];
+        return { ...best, _matched_on: field };
+      }
       return { ...(own[0] ?? labels[0]), _matched_on: field };
     }
     return null;

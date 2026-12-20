@@ -51,3 +51,16 @@ test('a rewrite that reads as the opposite verdict is not used', async () => {
   assert.equal(agreesWith('True', 'The claim is false.'), false);
   assert.equal(agreesWith('Mixed', 'Partly true, partly false.'), true);
 });
+
+test('FDA label requests are recognised and their drug names read', async () => {
+  const { LABEL_REQUEST, labelSubjects } = await import('../src/intents/labelcheck.js');
+  const a = 'The official US FDA product label for omeprazole (omeprazole): verify its generic name, route of administration';
+  const b = 'confirm the US FDA label generic name, route of administration, labeler, effective date, and primary labeled indication for rosuvastatin.';
+  const c = 'Fact-check the official US FDA product label for albuterol (Albuterol Sulfate HFA): verify its generic name';
+  for (const t of [a, b, c]) assert.ok(LABEL_REQUEST.test(t), t);
+  assert.equal(LABEL_REQUEST.test('Ozempic is approved by the FDA for type 2 diabetes'), false);
+  assert.equal(LABEL_REQUEST.test('Barcelona is the capital of Spain'), false);
+  assert.deepEqual(labelSubjects(a), ['omeprazole']);
+  assert.deepEqual(labelSubjects(b), ['rosuvastatin']);
+  assert.deepEqual(labelSubjects(c), ['Albuterol Sulfate HFA', 'albuterol']);
+});
