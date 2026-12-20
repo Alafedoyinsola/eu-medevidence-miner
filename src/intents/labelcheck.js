@@ -35,7 +35,7 @@ export async function labelCheck(claim) {
   let label = null;
   let asked = null;
   for (const n of names) {
-    label = await fdaLabel(n, ['indications', 'boxed_warning', 'warnings', 'contraindications'], { reference: /\b(?:otc|over[- ]the[- ]counter)\b/i.test(claim) ? 'otc' : true }).catch(() => null);
+    label = await fdaLabel(n, ['indications', 'boxed_warning', 'warnings', 'contraindications'], { reference: /\b(?:otc|over[- ]the[- ]counter)\b/i.test(claim) ? 'otc' : true, prefer: names }).catch(() => null);
     if (label) { asked = n; break; }
   }
   if (!label) return null;

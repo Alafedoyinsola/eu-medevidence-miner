@@ -62,8 +62,8 @@ export async function fdaApprovals(name) {
 }
 
 /** The most recent FDA label for a brand (or, failing that, a generic name). */
-export async function fdaLabel(name, wanted, { reference = false } = {}) {
-  const raw = await cached(`fda|${reference ? `ref${reference}|` : ''}${name.toLowerCase()}`, 12 * 3600_000, async () => {
+export async function fdaLabel(name, wanted, { reference = false, prefer = [] } = {}) {
+  const raw = await cached(`fda|${reference ? `ref${reference}|${prefer.join('/').toLowerCase()}|` : ''}${name.toLowerCase()}`, 12 * 3600_000, async () => {
     const quoted = encodeURIComponent(`"${name}"`);
     if (reference) {
       // the original application's own label (NDA, then BLA), by generic then brand name: Crestor
@@ -83,6 +83,27 @@ export async function fdaLabel(name, wanted, { reference = false } = {}) {
           // single-ingredient products before combinations (Prilosec before Talicia for omeprazole)
           const score = (l) => (/PRESCRIPTION/i.test(first(l.openfda?.product_type) ?? '') ? 4 : 0) + (/,| and /.test(gen(l)) ? 0 : 2) + (gen(l).startsWith(name.toLowerCase()) ? 1 : 0);
           return { ...[...own].sort((a, b) => score(b) - score(a))[0], _matched_on: `${field} (${app.slice(0, 3)})` };
+        }
+      }
+      // the maker's own label may not be indexed yet (no openfda fields, as with Novo Nordisk's Ozempic
+      // label in 2026) while repackagers' copies are: find it by its product listing and read brand,
+      // labeler and route from its text
+      const spl = await getJson('openFDA', `https://api.fda.gov/drug/label.json?search=spl_product_data_elements:${quoted}&sort=effective_time:desc&limit=25`, { allow404: true }).catch(() => null);
+      const lower = name.toLowerCase();
+      const wantBrands = [name, ...prefer].map((x) => String(x).toLowerCase());
+      const words = (l) => String(first(l.spl_product_data_elements) ?? '').split(/\s+/);
+      const unindexed = (spl?.results ?? []).filter((l) => !first(l.openfda?.manufacturer_name) && words(l).some((w) => w.toLowerCase() === lower));
+      if (unindexed.length) {
+        // the brand asked for ("semaglutide (Ozempic)") before another brand of the same substance,
+        // the injection before an oral form named the same, then the newest
+        const score = (l) => (wantBrands.includes(words(l)[0].toLowerCase()) ? 2 : 0) + (/\boral\b/i.test(words(l).slice(0, 3).join(' ')) ? 0 : 1);
+        const best = [...unindexed].sort((a, b) => score(b) - score(a) || String(b.effective_time).localeCompare(String(a.effective_time)))[0];
+        const text = JSON.stringify(best);
+        const [brand, generic] = words(best);
+        const maker = text.match(/(?:Marketed|Distributed|Manufactured)\s+(?:by|for):?\s*([A-Z][\w.&/' -]{2,60}?)(?:,|\s+\d|<)/)?.[1]?.trim();
+        const route = text.match(/\bfor (oral|intravenous|intramuscular|subcutaneous|topical|ophthalmic|nasal|inhalation|transdermal|rectal|vaginal|sublingual) use\b/i)?.[1]?.toUpperCase();
+        if (maker && !REPACKAGER.test(maker)) {
+          return { ...best, openfda: { brand_name: [brand], generic_name: generic ? [generic.toUpperCase()] : [], manufacturer_name: [maker], route: route ? [route] : [] }, _matched_on: 'spl_product_data_elements (label not yet indexed)' };
         }
       }
     }
