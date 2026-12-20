@@ -12,6 +12,7 @@ import { findMedicines, medicineVocabulary, norm } from '../sources/ema.js';
 import { evidenceCheck, parseEffectClaim } from './evidence.js';
 import { FDA_CLAIM, fdaCheck } from './fdacheck.js';
 import { LABEL_REQUEST, labelCheck } from './labelcheck.js';
+import { PUBCHEM_REQUEST, pubchemCheck } from './pubchemcheck.js';
 import { generalCheck } from './general.js';
 import { llmRewrite, llmVerdict } from './llmverdict.js';
 import { llmEnabled, llmModel } from '../sources/llm.js';
@@ -72,6 +73,11 @@ async function rulesCheck(input) {
   const unverified = (reasoning, sources = []) => ({ claim, verdict: 'Unverified', brief: 'Unverified', answer: `Unverified. ${reasoning}`, reasoning, sources });
 
   const euWords = /\b(eu|europe|european|ema)\b/i.test(claim);
+  // a compound's formula, molar mass, CAS number: answered from its PubChem record
+  if (PUBCHEM_REQUEST.test(claim)) {
+    const p = await pubchemCheck(claim).catch(() => null);
+    if (p) return p;
+  }
   // 'verify the FDA label for X': answered from the label itself
   if (LABEL_REQUEST.test(claim) && !euWords) {
     const l = await labelCheck(claim);

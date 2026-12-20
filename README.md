@@ -6,7 +6,7 @@ European clinical evidence, read live from the official registers, for Telegraph
 | Endpoint | Intent | Sources |
 |---|---|---|
 | `/trials?question=` | `RESEARCH_QUERY_GENERAL` | EU CTIS (euclinicaltrials.eu), ISRCTN |
-| `/authorisation?claim=` | `FACT_CHECK_GENERAL` | EMA register of centrally authorised medicines, Drugs@FDA and FDA labels (openFDA), PubMed systematic reviews, English Wikipedia |
+| `/authorisation?claim=` | `FACT_CHECK_GENERAL` | EMA register of centrally authorised medicines, Drugs@FDA and FDA labels (openFDA), PubChem, PubMed systematic reviews, English Wikipedia |
 
 Registered on Telegraph as miner **#6391** (`euromed-evidence`) for those two Intents.
 The server also answers `/label?content=&fields=` (EMA EPAR SmPC set against the FDA label, via
@@ -50,6 +50,11 @@ contraindications that only the EU SmPC lists.
   for omeprazole, with generic name, brand, route, labeler, effective date and the indications, boxed or
   major warnings and contraindications quoted. A route the request states is checked (*"the FDA label for
   Crestor says it is given by intravenous injection"* → `False`). Not dosing advice.
+- *Compound chemistry*: *"The NIH PubChem molecular formula and molar mass for amoxicillin (CID 33613)"*,
+  *"Paracetamol has the chemical formula C8H9NO3"* → `False` (PubChem gives C8H9NO2). Answered from the
+  compound's PubChem record (NIH National Library of Medicine, PUG REST): formula, molecular weight,
+  exact mass, CAS number, IUPAC name and InChIKey. A formula, molar mass, CAS number, InChIKey or CID the
+  text states is compared with the record (*"PubChem CID 2244 is ibuprofen"* → `False`, it is aspirin).
 - *Health effects*: *"Vitamin C prevents the common cold"* → `False`, *"Smoking causes lung cancer"* →
   `True`. The checker searches PubMed for systematic reviews and meta-analyses (randomised trials if
   there are none) whose title names both the subject and the outcome, and reads each one's
