@@ -86,7 +86,7 @@ async function rulesCheck(input) {
   }
   // 'verify the FDA label for X': answered from the label itself
   if (LABEL_REQUEST.test(claim) && !euWords) {
-    const l = await labelCheck(claim);
+    const l = await labelCheck(claim, extraFields(input));
     if (l) return l;
   }
   if (FDA_CLAIM.test(claim) && !euWords) return fdaCheck(claim, unverified);
@@ -177,14 +177,28 @@ async function rulesCheck(input) {
  * to the language model with the evidence fetched here, when a model is configured. A model that
  * fails or cannot decide leaves the rule-based answer in place.
  */
+/** Fields sent with the request other than the claim itself, as short strings. */
+export function extraFields(input) {
+  const used = input?.claim != null ? 'claim' : 'query';
+  return Object.fromEntries(Object.entries(input ?? {})
+    .filter(([k, v]) => k !== used && v != null && v !== '')
+    .slice(0, 8)
+    .map(([k, v]) => [clip(k, 40), clip(typeof v === 'object' ? JSON.stringify(v) : v, 200)]));
+}
+
 export async function factCheck(input) {
   const t0 = Date.now();
+  const fields = extraFields(input);
+  // names only for anything that looks like a credential
+  const extra = Object.keys(fields).length
+    ? Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, /key|token|secret|auth|pass|sig/i.test(k) ? '[hidden]' : v]))
+    : undefined;
   const out = await decide(input).catch((err) => {
-    console.log(JSON.stringify({ fc: clip(input?.claim ?? input?.query ?? '', 300), error: err.message, ms: Date.now() - t0 }));
+    console.log(JSON.stringify({ fc: clip(input?.claim ?? input?.query ?? '', 300), extra, error: err.message, ms: Date.now() - t0 }));
     throw err;
   });
   // one line per claim in the host's private log: what was asked, what was answered, by which path
-  console.log(JSON.stringify({ fc: clip(out.result.claim, 300), verdict: out.result.verdict, by: out.by, ms: Date.now() - t0 }));
+  console.log(JSON.stringify({ fc: clip(out.result.claim, 300), verdict: out.result.verdict, by: out.by, extra, ms: Date.now() - t0 }));
   return out.result;
 }
 

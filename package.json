@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --test test/parse.test.js test/evidence.test.js test/general.test.js test/llm.test.js test/pubchem.test.js test/recall.test.js",
+    "test": "node --test test/parse.test.js test/evidence.test.js test/general.test.js test/llm.test.js test/pubchem.test.js test/recall.test.js test/label.test.js",
     "test:live": "node scripts/test-live.js",
     "validate": "node scripts/validate-yaml.js telegraph/miner.yaml"
   },

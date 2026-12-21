@@ -29,9 +29,25 @@ export function labelSubjects(text) {
   return out;
 }
 
+const HINT_KEYS = /^(?:drug|drug_?name|medicine|medication|product|product_?name|brand|brand_?name|generic|generic_?name|name|subject|entity|topic|query|question|context|text|content)$/i;
+
+/** Drug names sent beside the claim ({ drug: 'ibuprofen' }), for a request whose text names none. */
+export function hintedSubjects(extra = {}) {
+  const out = [];
+  for (const [k, v] of Object.entries(extra)) {
+    if (!HINT_KEYS.test(k)) continue;
+    const t = String(v).trim();
+    const found = labelSubjects(t);
+    if (found.length) out.push(...found);
+    else if (t.length <= 60 && t.split(/\s+/).length <= 4) out.push(t);
+  }
+  return [...new Set(out)];
+}
+
 /** The answer to a label request, or null when no label could be found (the caller goes on). */
-export async function labelCheck(claim) {
-  const names = labelSubjects(claim);
+export async function labelCheck(claim, extra = {}) {
+  const own = labelSubjects(claim);
+  const names = own.length ? own : hintedSubjects(extra);
   let label = null;
   let asked = null;
   for (const n of names) {
