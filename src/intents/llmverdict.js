@@ -12,6 +12,14 @@ const STOP = new Set('the a an and or of in on at to for by with from is are was
 const words = (s) => (String(s).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !STOP.has(w) && (w.length > 2 || /\d/.test(w)));
 const sentences = (t) => t.replace(/\s+/g, ' ').split(/(?<=[.!?])\s+(?=[A-Z0-9"“(])/);
 
+const DIMENSIONS = [
+  [/\b(?:taller|shorter|higher|lower|tallest|shortest|highest|height|tall)\b/i, ['height', 'tall', 'feet', 'metres', 'meters', 'elevation']],
+  [/\b(?:longer|longest|length|long)\b/i, ['length', 'long', 'kilometres', 'kilometers', 'miles']],
+  [/\b(?:older|newer|oldest|newest|earlier|later|before|after)\b/i, ['built', 'completed', 'founded', 'opened', 'established', 'constructed', 'dedicated']],
+  [/\b(?:larger|smaller|bigger|largest|smallest|biggest)\b/i, ['area', 'size', 'square', 'population', 'mass']],
+  [/\b(?:heavier|lighter|heaviest|weighs|weight)\b/i, ['weight', 'weighs', 'tonnes', 'tons', 'mass']],
+];
+
 /** Up to four on-topic Wikipedia passages: each article's opening and its sentences closest to the claim. */
 export async function wikipediaEvidence(claim) {
   const caps = (claim.match(/\b[A-Z][\p{L}\d'’-]+(?:\s+(?:of|the|de|van|von|da|and|&)?\s*[A-Z][\p{L}\d'’-]+)*/gu) ?? []).filter((n, i) => i > 0 || n.split(/\s+/).length > 1);
@@ -20,6 +28,8 @@ export async function wikipediaEvidence(claim) {
   const titles = [...new Set([...named.filter(Boolean), ...(await search(claim, 3))])].slice(0, 4);
   const arts = (await Promise.all(titles.map((t) => articleText(t).catch(() => null)))).filter(Boolean);
   const cw = new Set(words(claim));
+  // a comparison ("taller than") is settled by each subject's measurement, whose sentences use other words
+  for (const [re, extra] of DIMENSIONS) if (re.test(claim)) extra.forEach((w) => cw.add(w));
   return arts.map((a) => {
     const paras = a.text.split('\n').map((p) => p.trim()).filter((p) => p.length > 40);
     const lead = clip(paras.slice(0, 2).join(' '), 900);
