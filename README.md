@@ -167,3 +167,8 @@ npm run validate          # miner.yaml against the live Telegraph node (slug fre
    The script checks that the Diamond address is still the one on anjoman.ai and that the YAML
    it serves is byte-identical to your local file. It simulates each call before sending it.
    Add `DRY_RUN=1` to send nothing.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). The records it reads belong to their sources and keep
+their own terms of use.
