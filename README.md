@@ -5,8 +5,8 @@ European clinical evidence, read live from the official registers, for Telegraph
 
 | Endpoint | Intent | Sources |
 |---|---|---|
-| `/trials?question=` | `RESEARCH_QUERY_GENERAL` | EU CTIS (euclinicaltrials.eu), ISRCTN |
-| `/authorisation?claim=` | `FACT_CHECK_GENERAL` | EMA register of centrally authorised medicines, Drugs@FDA and FDA labels (openFDA), PubChem, PubMed systematic reviews, English Wikipedia |
+| `/trials?question=` | `RESEARCH_QUERY_GENERAL` | EU CTIS (euclinicaltrials.eu), ISRCTN; ClinicalTrials.gov for a named NCT study |
+| `/authorisation?claim=` | `FACT_CHECK_GENERAL` | EMA register of centrally authorised medicines, Drugs@FDA, FDA labels and FDA recalls (openFDA), PubChem, PubMed systematic reviews, English Wikipedia |
 
 Registered on Telegraph as miner **#6391** (`euromed-evidence`) for those two Intents.
 The server also answers `/label?content=&fields=` (EMA EPAR SmPC set against the FDA label, via
@@ -31,6 +31,11 @@ gives 42 CTIS trials with German sites and 4 ISRCTN trials with UK sites (17 Dec
 counts by status, the most recent trials (EU CT / ISRCTN number, phase, status, countries, enrolment,
 sponsor) and a register link for each one. Status labels are CTIS's own codes, each checked against the trial record.
 
+A question that names a ClinicalTrials.gov study, *"Verify NCT02366663 in ClinicalTrials.gov v2: enrollment
+count, phase, and whyStopped note"*, is answered from that study's record (API v2), the fields asked for
+first: 3 participants (actual), phase 3, terminated, why stopped "Withdrawal of sponsor support", lead
+sponsor City of Hope Medical Center. A number ClinicalTrials.gov does not have is reported as such.
+
 **Labels.** `content=Ozempic&fields=contraindications, boxed warning` returns the EMA record (authorised
 2018-02-08, Novo Nordisk, ATC A10BJ06), SmPC 4.3 text and the FDA label's contraindications.
 It also lists the documented differences: the US label has a thyroid C-cell tumour boxed
@@ -50,6 +55,11 @@ contraindications that only the EU SmPC lists.
   for omeprazole, with generic name, brand, route, labeler, effective date and the indications, boxed or
   major warnings and contraindications quoted. A route the request states is checked (*"the FDA label for
   Crestor says it is given by intravenous injection"* → `False`). Not dosing advice.
+- *FDA recalls*: *"Verify US FDA enforcement record D-0196-2027: the recalling firm, recall classification,
+  report date, status, and stated reason for recall"* is answered from the enforcement report itself
+  (openFDA drug, food and device enforcement; D, F and Z numbers): Game Changer Products, LLC, Class I,
+  reported 2026-12-09, ongoing, with the stated reason, product and distribution. A class, status or date
+  the request states is checked (*"D-0196-2027 is a Class II recall that has been completed"* → `False`).
 - *Compound chemistry*: *"The NIH PubChem molecular formula and molar mass for amoxicillin (CID 33613)"*,
   *"Paracetamol has the chemical formula C8H9NO3"* → `False` (PubChem gives C8H9NO2). Answered from the
   compound's PubChem record (NIH National Library of Medicine, PUG REST): formula, molecular weight,
@@ -122,7 +132,8 @@ With no key or no model the step is off. Each claim makes at most one model call
 
 ## Not covered
 
-- Trials only on ClinicalTrials.gov, and legacy EudraCT trials never transitioned to CTIS.
+- Searches by condition do not include trials only on ClinicalTrials.gov (a named NCT study is looked up),
+  nor legacy EudraCT trials never transitioned to CTIS.
 - Nationally authorised medicines (only EMA's central procedure).
 - The automatic label comparison is a text comparison of the cited sections. Check the quoted passages.
 - Not prescribing, dosing or enrolment advice.

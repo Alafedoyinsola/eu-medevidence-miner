@@ -13,6 +13,7 @@ import { evidenceCheck, parseEffectClaim } from './evidence.js';
 import { FDA_CLAIM, fdaCheck } from './fdacheck.js';
 import { LABEL_REQUEST, labelCheck } from './labelcheck.js';
 import { PUBCHEM_REQUEST, pubchemCheck } from './pubchemcheck.js';
+import { RECALL_REQUEST, recallCheck } from './recallcheck.js';
 import { generalCheck } from './general.js';
 import { llmRewrite, llmVerdict } from './llmverdict.js';
 import { llmEnabled, llmModel } from '../sources/llm.js';
@@ -77,6 +78,11 @@ async function rulesCheck(input) {
   if (PUBCHEM_REQUEST.test(claim)) {
     const p = await pubchemCheck(claim).catch(() => null);
     if (p) return p;
+  }
+  // 'verify FDA enforcement record D-0196-2027': answered from the recall record itself
+  if (RECALL_REQUEST.test(claim)) {
+    const r = await recallCheck(claim).catch(() => null);
+    if (r) return r;
   }
   // 'verify the FDA label for X': answered from the label itself
   if (LABEL_REQUEST.test(claim) && !euWords) {

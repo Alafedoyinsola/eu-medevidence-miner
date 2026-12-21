@@ -3,6 +3,7 @@ import { clip, InputError } from '../http.js';
 import { COUNTRIES, NON_CTIS, parseTrialQuestion } from '../parse.js';
 import { ctisTrials } from '../sources/ctis.js';
 import { isrctnTrials } from '../sources/isrctn.js';
+import { NCT_QUESTION, nctAnswer } from './nctlookup.js';
 
 const SHOW = 12;
 const iso = (c) => (c === '*EU' ? 'EU' : COUNTRIES[c]?.[0] ?? c);
@@ -23,6 +24,11 @@ async function runResearch(input) {
   const question = String(input.question ?? input.query ?? input.q ?? '').trim();
   if (!question) throw new InputError('question is required');
   if (question.length > 1000) throw new InputError('question is longer than 1000 characters');
+  // a named ClinicalTrials.gov study ("NCT02366663"): answered from its own record
+  if (NCT_QUESTION.test(question)) {
+    const n = await nctAnswer(question);
+    if (n) return n;
+  }
   const q = parseTrialQuestion(question);
   if (!q.condition || q.condition.length < 3) throw new InputError('no condition or product could be read from the question; name one, e.g. "phase III trials for psoriasis in Germany"');
 
