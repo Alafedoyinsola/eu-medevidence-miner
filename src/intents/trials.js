@@ -19,7 +19,7 @@ function line(t) {
   return `${t.id} "${clip(t.short_title && t.short_title.length > 8 ? `${t.short_title}: ${t.title}` : t.title, 110)}" (${bits.join('; ')})`;
 }
 
-export async function researchTrials(input) {
+async function runResearch(input) {
   const question = String(input.question ?? input.query ?? input.q ?? '').trim();
   if (!question) throw new InputError('question is required');
   if (question.length > 1000) throw new InputError('question is longer than 1000 characters');
@@ -79,4 +79,21 @@ export async function researchTrials(input) {
     isrctn: i ? { count: i.trials.length, trials: i.trials.slice(0, SHOW), register_matches: i.register_total } : null,
     partial: failed.length ? `Not read: ${failed.join('; ')}` : undefined,
   };
+}
+
+/**
+ * One research request, with a private log line (`{"rq", "brief", "sources", "ms"}` or `"error"`) so
+ * a low-scoring question can be found in the service logs afterwards.
+ */
+export async function researchTrials(input) {
+  const t0 = Date.now();
+  const question = clip(input?.question ?? input?.query ?? input?.q ?? '', 300);
+  try {
+    const out = await runResearch(input);
+    console.log(JSON.stringify({ rq: question, brief: out.brief, sources: out.source_count, ms: Date.now() - t0 }));
+    return out;
+  } catch (err) {
+    console.log(JSON.stringify({ rq: question, error: err.message, ms: Date.now() - t0 }));
+    throw err;
+  }
 }

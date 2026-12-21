@@ -21,6 +21,24 @@ export async function search(query, limit = 3) {
   });
 }
 
+/**
+ * The article titled exactly by a name ("Statue of Liberty", redirects followed, disambiguation
+ * pages skipped), else the top search hit for it: search alone can rank "Replicas of the Statue of
+ * Liberty" first.
+ */
+export async function titleFor(name) {
+  const tries = [...new Set([name, name.replace(/^the\s+/i, '')])].filter((t) => t.length > 1);
+  for (const t of tries) {
+    const hit = await cached(`wkx|${t}`, 24 * 3600_000, async () => {
+      const r = await getJson('Wikipedia', `${API}?action=query&prop=pageprops&ppprop=disambiguation&redirects=1&format=json&formatversion=2&titles=${encodeURIComponent(t)}`);
+      const p = r.query?.pages?.[0];
+      return p && !p.missing && !p.invalid && !p.pageprops ? p.title : null;
+    }).catch(() => null);
+    if (hit) return hit;
+  }
+  return (await search(name, 1))[0] ?? null;
+}
+
 /** Plain text of an article (redirects followed), capped; null when there is no such page. */
 export async function articleText(title) {
   return cached(`wkt|${title}`, 24 * 3600_000, async () => {

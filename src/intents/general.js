@@ -6,7 +6,7 @@
 //     number contradicts it.
 // Anything weaker is answered Unverified. Every verdict quotes the sentence it rests on.
 import { clip } from '../http.js';
-import { articleText, misconceptions, search } from '../sources/wikipedia.js';
+import { articleText, misconceptions, search, titleFor } from '../sources/wikipedia.js';
 
 const STOP = new Set(('a an the and or but of in on at to for from by with as into onto over under about than then that this these those it its is are was were be been being am do does did has have had having will would shall should can could may might must not no never nor ' +
   'there here which who whom whose what when where why how all any some most more less very only just also even still such so if while because though although true false claim fact really actually ' +
@@ -209,7 +209,8 @@ async function judgeGeneral(claim, unverified) {
   }
 
   // the claim as a whole, then each name in it ("Hamlet" for "Shakespeare wrote Hamlet")
-  const titles = [...new Set([...(await search(claim, 4)), ...(await Promise.all(properNames(claim).slice(0, 2).map((n) => search(n, 1)))).flat()])];
+  const named = await Promise.all(properNames(claim).slice(0, 2).map((n) => titleFor(n).catch(() => null)));
+  const titles = [...new Set([...named.filter(Boolean), ...(await search(claim, 4))])];
   // the article the claim is about: its title words are in the claim
   const claimSet = new Set(c.terms);
   // "Mercury (planet)", "São Gonçalo, Rio de Janeiro": the subject is before the bracket or comma

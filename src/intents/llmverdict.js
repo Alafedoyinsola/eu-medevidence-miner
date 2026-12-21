@@ -4,7 +4,7 @@
 // writes the verdict; it never fetches anything, and a verdict it cannot ground is labelled as such.
 import { cached, clip } from '../http.js';
 import { chat, llmModel } from '../sources/llm.js';
-import { articleText, search } from '../sources/wikipedia.js';
+import { articleText, search, titleFor } from '../sources/wikipedia.js';
 
 export const VERDICTS = ['True', 'Mostly True', 'Mixed', 'Misleading', 'Mostly False', 'False', 'Unverified'];
 
@@ -15,8 +15,9 @@ const sentences = (t) => t.replace(/\s+/g, ' ').split(/(?<=[.!?])\s+(?=[A-Z0-9"�
 /** Up to four on-topic Wikipedia passages: each article's opening and its sentences closest to the claim. */
 export async function wikipediaEvidence(claim) {
   const caps = (claim.match(/\b[A-Z][\p{L}\d'’-]+(?:\s+(?:of|the|de|van|von|da|and|&)?\s*[A-Z][\p{L}\d'’-]+)*/gu) ?? []).filter((n, i) => i > 0 || n.split(/\s+/).length > 1);
-  const lists = await Promise.all([search(claim, 3), ...caps.slice(0, 2).map((n) => search(n, 1))]);
-  const titles = [...new Set(lists.flat())].slice(0, 4);
+  // each named subject's own article first, then what a search for the whole claim finds
+  const named = await Promise.all(caps.slice(0, 2).map((n) => titleFor(n).catch(() => null)));
+  const titles = [...new Set([...named.filter(Boolean), ...(await search(claim, 3))])].slice(0, 4);
   const arts = (await Promise.all(titles.map((t) => articleText(t).catch(() => null)))).filter(Boolean);
   const cw = new Set(words(claim));
   return arts.map((a) => {
