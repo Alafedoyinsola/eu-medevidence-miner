@@ -1,6 +1,6 @@
 // FACT_CHECK_GENERAL:
 //  - claims about a medicine's EU marketing authorisation, checked against EMA's register of
-//    centrally authorised medicines (status, dates, orphan/conditional/biosimilar flags, indication);
+//    centrally authorised medicines (status, dates, holder, orphan/conditional/biosimilar flags, indication);
 //  - claims about FDA approval, checked against Drugs@FDA and the FDA label (fdacheck.js);
 //  - health-effect claims ("X prevents Y"), judged on PubMed review conclusions (evidence.js);
 //  - any other claim, judged on Wikipedia's misconception lists and articles (general.js);
@@ -8,13 +8,14 @@
 //    configured (llmverdict.js).
 // Anything else is answered "Unverified", never guessed.
 import { clip, InputError } from '../http.js';
-import { findMedicines, medicineVocabulary, norm } from '../sources/ema.js';
+import { emaTable, findMedicines, medicineVocabulary, norm } from '../sources/ema.js';
 import { evidenceCheck, parseEffectClaim } from './evidence.js';
 import { FDA_CLAIM, fdaCheck } from './fdacheck.js';
 import { LABEL_REQUEST, labelCheck } from './labelcheck.js';
 import { PUBCHEM_REQUEST, pubchemCheck } from './pubchemcheck.js';
 import { RECALL_REQUEST, recallCheck } from './recallcheck.js';
 import { generalCheck } from './general.js';
+import { holderCheck } from './holdercheck.js';
 import { llmRewrite, llmVerdict } from './llmverdict.js';
 import { llmEnabled, llmModel } from '../sources/llm.js';
 
@@ -43,11 +44,13 @@ const ASSERTIONS = [
 const STOPWORDS = new Set('the a an and or of in for to with by from adults adult patients patient people treatment treat treating therapy use used indicated indication eu europe european union ema'.split(' '));
 
 /** Does the authorised indication cover what the claim says the medicine is for? */
-function indicationCheck(claim, med) {
+export function indicationCheck(claim, med) {
   const m = claim.match(/\b(?:for|to treat|in the treatment of|treating|against|indicated (?:for|in))\s+(.+?)(?:\s+(?:in|by|since|from|across)\s+(?:the\s+)?(?:eu|europe|european|ema|\d{4})\b|[.;]|$)/i);
   if (!m) return null;
   const terms = norm(m[1]).split(' ').filter((w) => w.length > 2 && !STOPWORDS.has(w));
-  if (!terms.length) return null;
+  // "the licence for Zeydovio": the medicine itself, not what it is used for
+  const own = norm(`${med.name} ${med.inn} ${med.active_substance}`).split(' ');
+  if (!terms.length || own.includes(terms[0])) return null;
   const ind = norm(`${med.indication_summary} ${med.therapeutic_area}`);
   const stem = (w) => w.replace(/(es|s|ity|ic|al)$/, '');
   const hit = terms.filter((t) => ind.includes(t) || ind.includes(stem(t)));
@@ -136,6 +139,17 @@ async function rulesCheck(input) {
     results.push({ key: a.key, claimed: !negated, actual, ok: actual === !negated, detail: a.say(matches.slice(0, 4)) });
   }
 
+  // which company holds the authorisation
+  const { rows } = await emaTable();
+  const holder = holderCheck(claim, matches, [...new Set(rows.map((r) => r.marketing_authorisation_developer_applicant_holder).filter(Boolean))]);
+  if (holder) {
+    const plain = results.findIndex((r) => r.key === 'authorised');
+    if (plain >= 0) results.splice(plain, 1);
+    // naming the holder is the claim: without a company to compare, no other field may settle it
+    if (!holder.settled) return unverified(`The claim is about who holds the authorisation of ${name}${holder.company ? `, and names ${holder.company}` : ''}. EMA's register gives the ${holder.detail}. That does not settle the claim as worded.`, matches.slice(0, 2).map((m) => m.url));
+    results.push({ key: 'holder', claimed: !negated, actual: holder.actual, ok: holder.actual === !negated, detail: holder.detail });
+  }
+
   const authorised = matches.filter((m) => m.status === 'Authorised');
   const ind = authorised.length ? indicationCheck(claim, authorised[0]) : null;
   if (ind) {
@@ -159,7 +173,7 @@ async function rulesCheck(input) {
 
   const sources = [...new Set(matches.slice(0, 4).map((m) => m.url))];
   if (!results.length && effect) return evidenceCheck(claim, effect, unverified);
-  if (!results.length) return unverified(`The claim names ${name}, but says nothing this register records (authorisation status, withdrawal, refusal, orphan, conditional, biosimilar, generic or additional-monitoring status, authorisation year, or authorised indication). Record: ${matches.slice(0, 3).map((m) => `${m.name} ${m.status}`).join('; ')}.`, sources);
+  if (!results.length) return unverified(`The claim names ${name}, but says nothing this register records (authorisation status, withdrawal, refusal, orphan, conditional, biosimilar, generic or additional-monitoring status, authorisation year, or authorised indication). Record: ${matches.slice(0, 3).map((m) => `${m.name} ${m.status}${m.holder ? `, holder ${m.holder}` : ''}`).join('; ')}.`, sources);
 
   const okCount = results.filter((r) => r.ok).length;
   let verdict;
