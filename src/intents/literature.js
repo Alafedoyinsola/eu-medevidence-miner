@@ -42,7 +42,7 @@ export function evidenceTerms(question) {
 
 /** Does the question ask what the evidence shows, rather than which trials are registered? */
 export const asksForEvidence = (q) =>
-  /\b(?:evidence|meta-?analys[ie]s|systematic\s+reviews?|cochrane|efficac\w*|effective(?:ness)?|does\s+\w+|do\s+\w+|reduc\w+|prevent\w*|improv\w+|mortality|incidence|outcomes?\s+of|benefits?|harms?)\b/i.test(q)
+  /\b(?:evidence|meta-?analys[ie]s|systematic\s+reviews?|cochrane|efficac\w*|effective(?:ness)?|reduc\w+|prevent\w*|improv\w+|treat\w*|caus\w+|lower\w*|increas\w+|protect\w*|shorten\w*|risks?|safe(?:ty)?|side\s+effects?|vaccin\w+|therap\w+|supplement\w*|mortality|incidence|outcomes?\s+of|benefits?|harms?)\b/i.test(q)
   && !/\b(?:recruiting|registered|enrolling|sites?\s+in|which\s+(?:trials|studies)\s+are)\b/i.test(q);
 
 const stemOf = (w) => w.toLowerCase().slice(0, Math.max(4, Math.min(w.length, 7)));

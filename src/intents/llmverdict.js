@@ -21,11 +21,18 @@ const DIMENSIONS = [
 ];
 
 /** Up to four on-topic Wikipedia passages: each article's opening and its sentences closest to the claim. */
-export async function wikipediaEvidence(claim) {
+export async function wikipediaEvidence(claim, { query } = {}) {
   const caps = (claim.match(/\b[A-Z][\p{L}\d'’-]+(?:\s+(?:of|the|de|van|von|da|and|&)?\s*[A-Z][\p{L}\d'’-]+)*/gu) ?? []).filter((n, i) => i > 0 || n.split(/\s+/).length > 1);
   // each named subject's own article first, then what a search for the whole claim finds
   const named = await Promise.all(caps.slice(0, 2).map((n) => titleFor(n).catch(() => null)));
-  const titles = [...new Set([...named.filter(Boolean), ...(await search(claim, 3))])].slice(0, 4);
+  // a question: the search on its key words leads, as its capitalised words may name something else
+  const titles = query
+    ? await (async () => {
+      const found = await search(query, 4);
+      const both = named.filter((t) => t && found.includes(t));
+      return [...new Set([...both, ...found, ...named.filter(Boolean)])].slice(0, 4);
+    })()
+    : [...new Set([...named.filter(Boolean), ...(await search(claim, 3))])].slice(0, 4);
   const arts = (await Promise.all(titles.map((t) => articleText(t).catch(() => null)))).filter(Boolean);
   const cw = new Set(words(claim));
   // a comparison ("taller than") is settled by each subject's measurement, whose sentences use other words

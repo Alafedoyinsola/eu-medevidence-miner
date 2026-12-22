@@ -40,3 +40,22 @@ test('a model summary is kept only when it cites the given PMIDs', async () => {
 test('"what do randomized trials show about whether" is not a topic', () => {
   assert.equal(topicOf('What do randomized trials show about whether the RTS,S vaccine prevents malaria?'), 'the RTS,S vaccine prevents malaria?');
 });
+
+import { groundedAnswer, keyWords } from '../src/intents/background.js';
+
+test('general questions are not mistaken for health-evidence questions', () => {
+  assert.ok(!asksForEvidence('How does a heat pump work?'));
+  assert.ok(!asksForEvidence('When was the Eiffel Tower completed?'));
+  assert.ok(asksForEvidence('Is the shingles vaccine safe for people over 80?'));
+});
+
+test('a Wikipedia search uses the question key words', () => {
+  assert.equal(keyWords('In which years was the Eiffel Tower built?'), 'Eiffel Tower built');
+});
+
+test('a model answer to a general question must cite passages that exist', () => {
+  const j = (answer) => JSON.stringify({ answer });
+  assert.equal(groundedAnswer(j('The tower was completed in 1889 for the World Fair [1].'), 2), 'The tower was completed in 1889 for the World Fair [1].');
+  assert.equal(groundedAnswer(j('The tower was completed in 1889 for the World Fair [3].'), 2), null);
+  assert.equal(groundedAnswer(j('The tower was completed in 1889 for the World Fair.'), 2), null);
+});

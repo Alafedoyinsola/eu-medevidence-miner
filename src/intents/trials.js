@@ -6,6 +6,7 @@ import { isrctnTrials } from '../sources/isrctn.js';
 import { NCT_QUESTION, nctAnswer } from './nctlookup.js';
 import { asksForEvidence, describeLiterature, literature, summarise, topicOf } from './literature.js';
 import { chat, llmEnabled, llmModel } from '../sources/llm.js';
+import { backgroundAnswer } from './background.js';
 
 const SHOW = 12;
 const iso = (c) => (c === '*EU' ? 'EU' : COUNTRIES[c]?.[0] ?? c);
@@ -63,6 +64,19 @@ async function runResearch(input) {
   const i = isrctn.status === 'fulfilled' ? isrctn.value : null;
 
   const L = lit ? describeLiterature(lit) : null;
+
+  // not a trials or evidence question and the registers have nothing: answer it from Wikipedia
+  const trialQuestion = q.phases.length || /\b(?:trials?|stud(?:y|ies)|registr\w*|recruit\w*|enrol\w*|sponsor\w*|phase)\b/i.test(question);
+  if (!wantsEvidence && !trialQuestion && !L && !(c?.trials.length) && !(i?.trials.length)) {
+    const bg = await backgroundAnswer(question).catch(() => null);
+    if (bg) {
+      const brief = clip(`wiki${bg.modelWritten ? '+ans' : ''} ${bg.sources.length}: ${question}`, 80);
+      return {
+        answer: `${bg.text} No clinical trial matching this question is registered in EU CTIS or ISRCTN as of ${today}.`,
+        brief, source_count: bg.sources.length, sources: bg.sources, parsed: q, as_of: today, ctis: null, isrctn: null,
+      };
+    }
+  }
 
   const where = q.countries.length ? q.countries.map((x) => (x === '*EU' ? 'the EU/EEA' : x)).join(', ') : 'any country';
   const scope = `"${q.condition}", ${phaseLabel(q.phases)}${q.status ? `, ${q.status}` : ''}, sites in ${where}`;
