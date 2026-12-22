@@ -25,3 +25,18 @@ test('the trial condition is read from the topic, not the instructions', () => {
   const q = topicOf('What is the evidence-based answer regarding whether yoga improves back pain? Include the study identifiers.');
   assert.equal(parseTrialQuestion(q).condition, 'yoga improves back pain');
 });
+
+import { summarise } from '../src/intents/literature.js';
+const lit = { articles: [{ pmid: '111', year: '2020', kind: 'randomised controlled trial', title: 'Zinc for colds', abstract: 'Zinc shortened colds by one day.', conclusion: '' }] };
+const reply = (answer) => async () => JSON.stringify({ answer });
+
+test('a model summary is kept only when it cites the given PMIDs', async () => {
+  assert.equal(await summarise('Does zinc shorten colds?', lit, reply('In one randomised trial zinc shortened colds by about one day [PMID 111].')), 'In one randomised trial zinc shortened colds by about one day [PMID 111].');
+  assert.equal(await summarise('Does zinc shorten colds?', lit, reply('Zinc shortened colds by about one day [PMID 999].')), null);
+  assert.equal(await summarise('Does zinc shorten colds?', lit, reply('Zinc shortened colds by about one day in trials.')), null);
+  assert.equal(await summarise('Does zinc shorten colds?', lit, async () => 'not json'), null);
+});
+
+test('"what do randomized trials show about whether" is not a topic', () => {
+  assert.equal(topicOf('What do randomized trials show about whether the RTS,S vaccine prevents malaria?'), 'the RTS,S vaccine prevents malaria?');
+});

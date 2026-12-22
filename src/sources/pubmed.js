@@ -29,7 +29,8 @@ async function search(query, filter, max) {
 async function fetchArticles(ids) {
   if (!ids.length) return [];
   const body = await getText('PubMed', `${EU}/efetch.fcgi?db=pubmed&retmode=xml&${TOOL}&id=${ids.join(',')}`);
-  const doc = xml.parse(body);
+  // inline markup (AS01<sub>E</sub>, <i>P. falciparum</i>) kept in place as plain text
+  const doc = xml.parse(body.replace(/<\/?(?:sub|sup|i|b|u|em|strong|inf|scp)>/g, ''));
   return (doc?.PubmedArticleSet?.PubmedArticle ?? []).map((a) => {
     const cit = a.MedlineCitation ?? {};
     const art = cit.Article ?? {};

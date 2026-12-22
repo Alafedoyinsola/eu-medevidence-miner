@@ -11,6 +11,7 @@ const INSTRUCTIONS = [
   /\b(?:please\s+)?(?:be\s+(?:brief|concise)|answer\s+(?:briefly|in\s+[^.?!]*))[^.?!]*[.?!]?/gi,
   /\bwhat\s+is\s+the\s+(?:current\s+)?(?:best\s+)?(?:evidence(?:[- ]based)?\s+)?(?:answer|evidence|consensus|verdict|conclusion)\s+(?:regarding|on|about|for|as\s+to)\s+(?:whether\s+)?/gi,
   /\b(?:is\s+there|what)\s+(?:any\s+|good\s+|strong\s+)?(?:evidence|proof|research)\s+(?:that|whether|on|for|about|regarding)\s+/gi,
+  /\bwhat\s+(?:do|does|did)\s+(?:the\s+)?(?:randomi[sz]ed\s+|controlled\s+|clinical\s+|published\s+|recent\s+)*(?:trials?|studies|study|meta-?analys[ie]s|systematic\s+reviews?|reviews?|data|research|literature|evidence)\s+(?:show|say|find|found|suggest|conclude|tell\s+us)\s+(?:about|on|regarding|as\s+to)?\s*(?:whether\s+)?/gi,
   /\bwhat\s+does\s+the\s+(?:evidence|research|literature)\s+(?:say|show)\s+(?:about|on|regarding)\s+(?:whether\s+)?/gi,
   /\b(?:according\s+to|based\s+on)\s+(?:the\s+)?(?:evidence|research|literature|studies|trials)\b,?/gi,
 ];
@@ -19,7 +20,7 @@ const STOP = new Set(('a an the and or but of in on at to for from by with as in
   'will would can could may might should whether what which who how why when where there any some all most more less very compared versus vs ' +
   'evidence evidence-based answer study studies trial trials research data effect effects effective efficacy efficacious ' +
   'reduce reduces reduced reducing lower lowers lowered decrease decreases increase increases improve improves improved prevent prevents cause causes ' +
-  'risk rate rates main conclusion people patients adults').split(' '));
+  'risk rate rates main conclusion people patients adults randomized randomised controlled show shows showed suggest suggests').split(' '));
 
 /** The question with answering instructions removed. */
 export function topicOf(question) {
@@ -94,4 +95,24 @@ export function describeLiterature(lit) {
     sources: arts.map((a) => a.url),
     pmids: arts.map((a) => a.pmid),
   };
+}
+
+const SUMMARY = `You answer a health research question from the numbered PubMed abstracts given, and nothing else.
+Write 1 to 3 plain sentences that answer the question directly (what the trials or reviews found, with effect sizes when the abstracts state them), citing each claim as [PMID n] using only the PMIDs given.
+If the abstracts do not answer the question, say so. No advice, no outside facts.
+Reply as JSON: {"answer": "..."}`;
+
+/** A short direct answer written by the model from the articles' abstracts, or null. */
+export async function summarise(question, lit, chat) {
+  const arts = lit.articles.slice(0, 4);
+  const docs = arts.map((a) => `PMID ${a.pmid} (${a.year}, ${a.kind}): ${a.title}\n${clip(a.abstract || a.conclusion, 1500)}`).join('\n\n');
+  const text = String(await chat([{ role: 'system', content: SUMMARY }, { role: 'user', content: `Question: ${topicOf(question)}\n\n${docs}` }], { maxTokens: 1500, timeoutMs: 15000 }))
+    .replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '');
+  let answer;
+  try { answer = String(JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] ?? '').answer ?? '').trim(); } catch { return null; }
+  const cited = [...answer.matchAll(/PMID:?\s*(\d+)/gi)].map((m) => m[1]);
+  const known = new Set(arts.map((a) => a.pmid));
+  // dropped when it cites nothing, or anything it was not given
+  if (answer.length < 30 || answer.length > 900 || !cited.length || cited.some((id) => !known.has(id))) return null;
+  return answer;
 }
