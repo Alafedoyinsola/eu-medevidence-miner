@@ -20,3 +20,9 @@ test('a drug is taken from a naming field, not from unrelated ones', () => {
   assert.deepEqual(hintedSubjects({ context: 'FDA label for omeprazole: verify its route' }), ['omeprazole']);
   assert.deepEqual(hintedSubjects({ request_id: 'abc', limit: '5' }), []);
 });
+
+import { labelSubjects as subjectsDash } from '../src/intents/labelcheck.js';
+test('a drug name followed by a dash is read', () => {
+  assert.deepEqual(subjectsDash('Check the official FDA label for warfarin — verify its route and boxed warning.'), ['warfarin']);
+  assert.deepEqual(subjectsDash('Check the FDA label for metformin - confirm the labeler.'), ['metformin']);
+});

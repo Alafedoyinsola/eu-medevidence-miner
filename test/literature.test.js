@@ -59,3 +59,13 @@ test('a model answer to a general question must cite passages that exist', () =>
   assert.equal(groundedAnswer(j('The tower was completed in 1889 for the World Fair [3].'), 2), null);
   assert.equal(groundedAnswer(j('The tower was completed in 1889 for the World Fair.'), 2), null);
 });
+
+import { studySentence } from '../src/intents/nctlookup.js';
+const study = { id: 'NCT00000001', title: 'A study', status: 'Recruiting', phases: ['Phase 3'], enrollment: 100, enrollment_type: 'estimated', sponsor: 'Acme', conditions: ['Asthma'], interventions: [], primary_outcomes: [], has_results: false, study_type: 'Interventional', allocation: 'Randomized', masking: 'Double', first_posted: '2024-01-02', last_update: '2025-03-04' };
+test('a study answer gives design, update date and limitations when asked', () => {
+  const t = studySentence(study, 'Give the status, study design, and last update date for NCT00000001. State evidence limitations clearly.');
+  assert.match(t, /design Interventional, Randomized, masking Double/);
+  assert.match(t, /last update posted 2025-03-04/);
+  assert.match(t, /Limitations: this is the sponsor-entered registry record/);
+  assert.doesNotMatch(studySentence(study, 'Status of NCT00000001?'), /Limitations/);
+});

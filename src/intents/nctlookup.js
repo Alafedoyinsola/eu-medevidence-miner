@@ -22,12 +22,17 @@ export function studySentence(s, question) {
     { asked: has(/\b(?:start|completion|dates?)\b/i, q), text: `started ${s.start ?? 'not stated'}, primary completion ${s.primary_completion ?? 'not stated'}, completion ${s.completion ?? 'not stated'}` },
     { asked: has(/\bconditions?\b|\bdisease\b/i, q), text: `conditions ${s.conditions.join(', ') || 'not stated'}` },
     { asked: has(/\binterventions?\b|\bdrugs?\b|\barms?\b/i, q), text: `interventions ${s.interventions.join(', ') || 'not stated'}` },
+    { asked: has(/\b(?:study\s+)?design\b|\ballocation\b|\bmask(?:ing|ed)\b|\bblind(?:ed|ing)?\b|\brandomi[sz]ed\b|\bstudy type\b/i, q), text: `design ${[s.study_type, s.allocation, s.masking ? `masking ${s.masking}` : null].filter(Boolean).join(', ') || 'not stated'}` },
+    { asked: has(/\blast\s+update|\bupdated?\b|\bfirst\s+posted\b|\bposted\b/i, q), text: `first posted ${s.first_posted ?? 'not stated'}, last update posted ${s.last_update ?? 'not stated'}` },
     { asked: has(/\bprimary (?:outcome|endpoint)s?\b|\bendpoints?\b|\bresults?\b/i, q), text: `primary outcome ${s.primary_outcomes.length ? `"${clip(s.primary_outcomes[0], 140)}"` : 'not stated'}; results ${s.has_results ? 'posted' : 'not posted'}` },
   ];
   // the rest of the core record follows the asked-for fields
   const core = [0, 1, 2, 3];
   const order = [...fields.filter((f) => f.asked), ...core.map((i) => fields[i]).filter((f) => !f.asked)];
-  return `${s.id} ("${clip(s.title ?? s.official_title ?? 'untitled', 120)}"): ${order.map((f) => f.text).join('; ')}.`;
+  const limits = has(/\blimitations?\b|\bcaveats?\b|\buncertaint|\bevidence\b/i, q)
+    ? ` Limitations: this is the sponsor-entered registry record, not peer-reviewed findings; status and enrollment can lag the study itself (last update posted ${s.last_update ?? 'not stated'}); results are ${s.has_results ? 'posted on the registry but not appraised here' : 'not posted, so nothing here speaks to efficacy or safety'}.`
+    : '';
+  return `${s.id} ("${clip(s.title ?? s.official_title ?? 'untitled', 120)}"): ${order.map((f) => f.text).join('; ')}.${limits}`;
 }
 
 /** The research answer for the NCT numbers a question names, or null when none is on ClinicalTrials.gov. */

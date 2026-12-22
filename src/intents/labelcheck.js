@@ -17,7 +17,7 @@ export function labelSubjects(text) {
     const n = String(s ?? '').replace(/^(?:the|a|an)\s+/i, '').replace(/[\s,;:.]+$/, '').trim();
     if (n && n.length <= 60 && !out.some((x) => x.toLowerCase() === n.toLowerCase())) out.push(n);
   };
-  const m = text.match(/\blabel(?:l?ed)?\b[^.:]{0,40}?\bfor\s+([A-Za-z0-9][\w\s/+-]*?)\s*(?:\(([^)]+)\))?\s*(?:[:.,;]|$|\s+(?:verify|confirm|and|including|that|with)\b)/i)
+  const m = text.match(/\blabel(?:l?ed)?\b[^.:]{0,40}?\bfor\s+([A-Za-z0-9][\w\s/+-]*?)\s*(?:\(([^)]+)\))?\s*(?:[:.,;—–]|\s-\s|$|\s+(?:verify|confirm|and|including|that|with)\b)/i)
     ?? text.match(/\bfor\s+([A-Za-z0-9][\w\s/+-]*?)\s*(?:\(([^)]+)\))?\s*[.:]?\s*$/i);
   if (m) {
     // the more specific name first: 'albuterol (Albuterol Sulfate HFA)' asks about the HFA inhaler
