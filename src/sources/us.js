@@ -99,7 +99,9 @@ export async function fdaLabel(name, wanted, { reference = false, prefer = [] } 
         const score = (l) => (wantBrands.includes(words(l)[0].toLowerCase()) ? 2 : 0) + (/\boral\b/i.test(words(l).slice(0, 3).join(' ')) ? 0 : 1);
         const best = [...unindexed].sort((a, b) => score(b) - score(a) || String(b.effective_time).localeCompare(String(a.effective_time)))[0];
         const text = JSON.stringify(best);
-        const [brand, generic] = words(best);
+        let [brand, generic] = words(best);
+        // "Warfarin Sodium": a salt is part of the generic name, not a second name
+        if (generic && /^(?:sodium|potassium|calcium|magnesium|hydrochloride|hcl|hydrobromide|sulfate|sulphate|phosphate|acetate|citrate|maleate|mesylate|besylate|tartrate|succinate|fumarate|bromide|chloride)$/i.test(generic)) generic = `${brand} ${generic}`;
         const maker = text.match(/(?:Marketed|Distributed|Manufactured)\s+(?:by|for):?\s*([A-Z][\w.&/' -]{2,60}?)(?:,|\s+\d|<)/)?.[1]?.trim();
         const route = text.match(/\bfor (oral|intravenous|intramuscular|subcutaneous|topical|ophthalmic|nasal|inhalation|transdermal|rectal|vaginal|sublingual) use\b/i)?.[1]?.toUpperCase();
         if (maker && !REPACKAGER.test(maker)) {
