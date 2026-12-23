@@ -70,8 +70,24 @@ export async function labelCheck(claim, extra = {}) {
     `labeler ${label.manufacturer ?? 'not stated'}`,
     `label effective ${label.label_effective ?? 'not stated'}`,
   ].filter(Boolean).join('; ');
-  const warn = s.boxed_warning ? `Boxed warning: "${clip(s.boxed_warning.replace(/^boxed warning:?\s*/i, ''), 220)}"` : s.warnings ? `Major warnings: "${clip(s.warnings.replace(/^\d*\.?\s*warnings and precautions:?\s*/i, ''), 220)}"` : 'No warnings section was found.';
-  const body = `The current FDA label for ${label.brand ?? asked} gives: ${facts}. Indications: "${clip(s.indications?.replace(/^\d*\.?\s*indications (?:and|&) usage:?\s*/i, '') ?? 'not stated', 260)}" ${warn}${s.contraindications ? ` Contraindications: "${clip(s.contraindications.replace(/^\d*\.?\s*contraindications:?\s*/i, ''), 140)}"` : ''} Source: the label on DailyMed (openFDA drug/label); not dosing advice.`;
+  // a label section holds the full text, then its highlights again: keep the first, drop cross-references
+  const section = (text, head, max) => {
+    let t = String(text).replace(head, '').replace(/\[see [^\]]*\]\s*\.?/gi, '').replace(/\(\s*\d+(?:\.\d+)?\s*\)/g, '').replace(/\s+([.,;:])/g, '$1').replace(/\s+/g, ' ').trim();
+    const names = [label.brand, label.generic].filter(Boolean).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    if (names.length) {
+      const again = new RegExp(`\\b(?:${names.join('|')})\\b(?: \\([^)]*\\))? is (?:an? |indicated|contraindicated)`, 'gi');
+      const at = [...t.matchAll(again)].map((m) => m.index);
+      if (at.length > 1 && at[1] > 80) t = t.slice(0, at[1]).trim();
+    }
+    // numbered subsections ("1.1 Hypertension ...") restate what came before
+    const full = t.search(/\s(?:WARNING:[^.]*?)?See full prescribing information/i);
+    if (full > 80) t = t.slice(0, full).trim();
+    const sub = t.search(/\s\d{1,2}\.\d\s+[A-Z]/);
+    if (sub > 80) t = t.slice(0, sub).trim();
+    return clip(t, max);
+  };
+  const warn = s.boxed_warning ? `Boxed warning: "${section(s.boxed_warning, /^boxed warning:?\s*/i, 300)}"` : s.warnings ? `Major warnings: "${section(s.warnings, /^\d*\.?\s*warnings and precautions:?\s*/i, 360)}"` : 'No warnings section was found.';
+  const body = `The current FDA label for ${label.brand ?? asked} gives: ${facts}. Indications: "${s.indications ? section(s.indications, /^\d*\.?\s*indications (?:and|&) usage:?\s*/i, 700) : 'not stated'}" ${warn}${s.contraindications ? ` Contraindications: "${section(s.contraindications, /^\d*\.?\s*contraindications:?\s*/i, 360)}"` : ''} Source: the label on DailyMed (openFDA drug/label); not dosing advice.`;
 
   const verdict = routeWrong ? 'False' : 'True';
   const lead = routeWrong

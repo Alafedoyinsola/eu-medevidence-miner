@@ -46,3 +46,10 @@ test('EU trial numbers are recognised in a question', async () => {
   assert.ok(EUCT_QUESTION.test('Can patients in Netherlands join EU trial 2024-515539-31-00?'));
   assert.ok(!EUCT_QUESTION.test('EudraCT 2015-001234-56 and NCT01234567'));
 });
+
+test('an FDA label answer keeps every indication once, without cross-references', async () => {
+  const { labelCheck } = await import('../src/intents/labelcheck.js');
+  const r = await labelCheck('Fact-check the official US FDA product label for losartan: verify its generic name, route, key labelled indications and contraindications.', {});
+  assert.ok(r && /diabetic nephropathy/i.test(r.answer) && /left ventricular hypertrophy/i.test(r.answer));
+  assert.ok(!/\[see /i.test(r.answer) && !/1\.1 Hypertension/.test(r.answer));
+});
