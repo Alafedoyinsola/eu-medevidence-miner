@@ -4,6 +4,7 @@ import { COUNTRIES, NON_CTIS, parseTrialQuestion } from '../parse.js';
 import { ctisTrials } from '../sources/ctis.js';
 import { isrctnTrials } from '../sources/isrctn.js';
 import { NCT_QUESTION, nctAnswer } from './nctlookup.js';
+import { EUCT_QUESTION, euctAnswer } from './euctlookup.js';
 import { asksForEvidence, describeLiterature, literature, summarise, topicOf } from './literature.js';
 import { chat, llmEnabled, llmModel } from '../sources/llm.js';
 import { backgroundAnswer } from './background.js';
@@ -31,6 +32,11 @@ async function runResearch(input) {
   if (NCT_QUESTION.test(question)) {
     const n = await nctAnswer(question);
     if (n) return n;
+  }
+  // a named EU trial ("2024-515539-31-00"): answered from its CTIS record
+  if (EUCT_QUESTION.test(question)) {
+    const e = await euctAnswer(question);
+    if (e) return e;
   }
   const q = parseTrialQuestion(topicOf(question));
   const wantsEvidence = asksForEvidence(question);
@@ -66,7 +72,7 @@ async function runResearch(input) {
   const L = lit ? describeLiterature(lit) : null;
 
   // not a trials or evidence question and the registers have nothing: answer it from Wikipedia
-  const trialQuestion = q.phases.length || /\b(?:trials?|stud(?:y|ies)|registr\w*|recruit\w*|enrol\w*|sponsor\w*|phase)\b/i.test(question);
+  const trialQuestion = q.phases.length || /\b(?:trials?|stud(?:y|ies)|registr\w*|recruit\w*|enrol\w*|sponsor\w*|phase|ctis|eudract|isrctn|clinicaltrials)\b/i.test(question);
   if (!wantsEvidence && !trialQuestion && !L && !(c?.trials.length) && !(i?.trials.length)) {
     const bg = await backgroundAnswer(question).catch(() => null);
     if (bg) {

@@ -79,7 +79,7 @@ const FILLER = new RegExp(
     'compare', 'comparing', 'their', 'study status', 'status', 'inclusion criteria', 'criteria', 'planned outcomes?',
     'outcomes?', 'endpoints?', 'currently', 'actively', 'now', 'recruiting', 'not yet recruiting', 'ongoing', 'active', 'completed', 'ended',
     'please', 'the', 'a', 'an', 'all', 'and', 'or', 'with sites', 'sites', 'countries', 'country', 'registries',
-    'eu', 'europe', 'european union', 'eea', 'patients', 'adults', 'people',
+    'are', 'is', 'were', 'was', 'being', 'ctis', 'isrctn', 'eudract', 'register', 'eu', 'europe', 'european union', 'eea', 'patients', 'adults', 'people',
   ].join('|') + ')\\b',
   'gi',
 );

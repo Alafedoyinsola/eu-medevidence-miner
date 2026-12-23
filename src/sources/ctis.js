@@ -55,26 +55,9 @@ async function search(criteria, maxPages) {
   return { rows, total };
 }
 
-/**
- * Trials whose medical condition or investigational product matches `term`, with a site in one of
- * `countries` (CTIS names; empty or "*EU" = any), filtered to `phases` (numbers) and `status`.
- */
-export async function ctisTrials({ term, countries = [], phases = [], status = null }) {
-  const msc = countries.map((c) => ISO_NUM[c]).filter(Boolean);
-  const base = {};
-  if (msc.length) base.msc = msc;
-  if (status && STATUS_FILTER[status]) base.status = STATUS_FILTER[status];
-  const key = `ctis|${term.toLowerCase()}|${msc.join(',')}|${status}`;
-  const { byCondition, byProduct } = await cached(key, 30 * 60_000, async () => {
-    const [byCondition, byProduct] = await Promise.all([
-      search({ ...base, medicalCondition: term }, 2),
-      search({ ...base, productName: term }, 1),
-    ]);
-    return { byCondition, byProduct };
-  });
-  const seen = new Map();
-  for (const r of [...byCondition.rows, ...byProduct.rows]) if (!seen.has(r.ctNumber)) seen.set(r.ctNumber, r);
-  let trials = [...seen.values()].map((r) => ({
+/** One CTIS search row as a trial record. */
+function toTrial(r) {
+  return {
     registry: 'EU CTIS',
     id: r.ctNumber,
     title: r.ctTitle,
@@ -95,7 +78,33 @@ export async function ctisTrials({ term, countries = [], phases = [], status = n
     last_updated: ddmmyyyy(r.lastUpdated),
     results_posted: r.resultsFirstReceived === 'Yes',
     url: `https://euclinicaltrials.eu/search-for-clinical-trials/?lang=en&EUCT=${r.ctNumber}`,
-  }));
+    // per member state: trial status there and the date it was authorised
+    country_status: Object.fromEntries((r.trialCountries ?? []).map((c) => String(c).split(':')).map(([n, k]) => [n, STATUS[k] ?? (k ? `CTIS status code ${k}` : null)])),
+    country_decisions: Object.fromEntries([...String(r.decisionDate ?? '').matchAll(/\b([A-Z]{2}):\s*(\d{2}\/\d{2}\/\d{4})/g)].map((m) => [m[1], ddmmyyyy(m[2])])),
+    end_date_eu: ddmmyyyy(r.endDateEU),
+  };
+}
+
+/**
+ * Trials whose medical condition or investigational product matches `term`, with a site in one of
+ * `countries` (CTIS names; empty or "*EU" = any), filtered to `phases` (numbers) and `status`.
+ */
+export async function ctisTrials({ term, countries = [], phases = [], status = null }) {
+  const msc = countries.map((c) => ISO_NUM[c]).filter(Boolean);
+  const base = {};
+  if (msc.length) base.msc = msc;
+  if (status && STATUS_FILTER[status]) base.status = STATUS_FILTER[status];
+  const key = `ctis|${term.toLowerCase()}|${msc.join(',')}|${status}`;
+  const { byCondition, byProduct } = await cached(key, 30 * 60_000, async () => {
+    const [byCondition, byProduct] = await Promise.all([
+      search({ ...base, medicalCondition: term }, 2),
+      search({ ...base, productName: term }, 1),
+    ]);
+    return { byCondition, byProduct };
+  });
+  const seen = new Map();
+  for (const r of [...byCondition.rows, ...byProduct.rows]) if (!seen.has(r.ctNumber)) seen.set(r.ctNumber, r);
+  let trials = [...seen.values()].map(toTrial);
   if (phases.length) trials = trials.filter((t) => t.phases.some((p) => phases.includes(p)));
   return {
     trials,
@@ -104,4 +113,13 @@ export async function ctisTrials({ term, countries = [], phases = [], status = n
     read: seen.size,
     truncated: byCondition.rows.length < byCondition.total || byProduct.rows.length < byProduct.total,
   };
+}
+
+/** EU trial numbers as CTIS writes them (2024-515539-31-00). */
+export const EUCT_RE = /\b(?:19|20)\d{2}-\d{6}-\d{2}-\d{2}\b/g;
+
+/** The CTIS records for named EU trial numbers; a number CTIS does not hold is left out. */
+export async function ctisByNumber(ids) {
+  const read = await Promise.all(ids.map((id) => cached(`ctisnum|${id}`, 30 * 60_000, () => page({ number: id }, 1, 15000))));
+  return read.flatMap((r, k) => (r.data ?? []).filter((row) => row.ctNumber === ids[k]).slice(0, 1)).map(toTrial);
 }

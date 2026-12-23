@@ -35,3 +35,14 @@ test('label fields', () => {
   assert.deepEqual(readFields('indications, contraindications, boxed warning, authorisation status'), ['indications', 'contraindications', 'warnings', 'status']);
   assert.deepEqual(readFields(''), ['indications', 'contraindications', 'warnings', 'status']);
 });
+
+test('a linking verb or register name is not part of the condition', () => {
+  assert.equal(parseTrialQuestion('Which trials for psoriasis are in CTIS in Germany?').condition, 'psoriasis');
+  assert.equal(parseTrialQuestion('trials for multiple sclerosis registered in ISRCTN').condition, 'multiple sclerosis');
+});
+
+test('EU trial numbers are recognised in a question', async () => {
+  const { EUCT_QUESTION } = await import('../src/intents/euctlookup.js');
+  assert.ok(EUCT_QUESTION.test('Can patients in Netherlands join EU trial 2024-515539-31-00?'));
+  assert.ok(!EUCT_QUESTION.test('EudraCT 2015-001234-56 and NCT01234567'));
+});
