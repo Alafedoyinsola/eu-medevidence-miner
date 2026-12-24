@@ -33,3 +33,19 @@ test('a question about the registers is told apart from one about a condition', 
   assert.ok(!none('Recruiting phase 3 trials of semaglutide in Poland'));
   assert.ok(!none('Which registries cover rare disease trials in France?'));
 });
+
+test('ClinicalTrials.gov stands in when ISRCTN is down', async () => {
+  const { researchTrials } = await import('../src/intents/trials.js');
+  const real = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = async (u) => {
+    asked.push(String(u));
+    if (!/clinicaltrials\.gov/.test(String(u))) return new Response('down', { status: 503 });
+    return new Response(JSON.stringify({ totalCount: 1, studies: [{ protocolSection: { identificationModule: { nctId: 'NCT00000001', briefTitle: 'Gout trial' }, statusModule: { overallStatus: 'NOT_YET_RECRUITING' }, designModule: { phases: ['PHASE2'] } } }] }));
+  };
+  try {
+    const r = await researchTrials({ question: 'clinical trials for gout in Wales' });
+    assert.match(r.answer, /ISRCTN could not be read.*ClinicalTrials\.gov, read in its place: 1 trial with a site in Wales.*NCT00000001.*Not yet recruiting/s);
+    assert.ok(asked.some((u) => /query\.locn=%22Wales%22/.test(u)));
+  } finally { globalThis.fetch = real; }
+});
