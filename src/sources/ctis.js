@@ -8,7 +8,7 @@ const BASE = 'https://euclinicaltrials.eu/ctis-public-api';
 const SOURCE = 'EU CTIS';
 
 // ISO 3166 numeric codes, the `msc` filter CTIS takes
-const ISO_NUM = {
+export const ISO_NUM = {
   Austria: 40, Belgium: 56, Bulgaria: 100, Croatia: 191, Cyprus: 196, Czechia: 203, Denmark: 208,
   Estonia: 233, Finland: 246, France: 250, Germany: 276, Greece: 300, Hungary: 348, Iceland: 352,
   Ireland: 372, Italy: 380, Latvia: 428, Liechtenstein: 438, Lithuania: 440, Luxembourg: 442,

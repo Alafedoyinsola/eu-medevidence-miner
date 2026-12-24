@@ -4,6 +4,7 @@ import { COUNTRIES, NON_CTIS, parseTrialQuestion } from '../parse.js';
 import { ctisTrials } from '../sources/ctis.js';
 import { isrctnTrials } from '../sources/isrctn.js';
 import { NCT_QUESTION, nctAnswer } from './nctlookup.js';
+import { namesNoCondition, registerCounts } from './registercounts.js';
 import { EUCT_QUESTION, euctAnswer } from './euctlookup.js';
 import { asksForEvidence, describeLiterature, literature, summarise, topicOf } from './literature.js';
 import { chat, llmEnabled, llmModel } from '../sources/llm.js';
@@ -39,6 +40,11 @@ async function runResearch(input) {
     if (e) return e;
   }
   const q = parseTrialQuestion(topicOf(question));
+  // places or phases but no condition: a question about the registers themselves
+  if (q.countries.length && /\b(?:trials?|stud(?:y|ies)|registr\w*|registers?)\b/i.test(question) && namesNoCondition(q.condition)) {
+    const counts = await registerCounts(q).catch(() => null);
+    if (counts) return counts;
+  }
   const wantsEvidence = asksForEvidence(question);
   const litP = wantsEvidence
     ? literature(question).then(async (lit) => {

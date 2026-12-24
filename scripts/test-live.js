@@ -18,7 +18,7 @@ const CASES = [
     check: (b) => b.ctis && b.ctis.trials.every((t) => t.status === 'Ongoing, recruiting' && t.countries.includes('Poland')) },
   { path: '/trials', q: { question: 'clinical trials for cystic fibrosis in Scotland' },
     check: (b) => b.ctis === null && b.isrctn && b.answer.includes('not in CTIS') },
-  { path: '/trials', q: { question: 'trials in Germany' }, status: 400 },
+  { path: '/trials', q: { question: 'trials in Germany' }, check: (b) => b.counts?.ctis?.[0]?.all > 0 },
   // CONTENT_EXTRACTION_GENERAL
   { path: '/label', q: { content: 'Ozempic', fields: 'indications, contraindications, boxed warning, authorisation status' },
     check: (b) => b.eu?.status === 'Authorised' && b.eu.smpc?.sections?.contraindications && b.us?.sections?.contraindications && b.differences.some((d) => /boxed warning/i.test(d)) && b.brief.length <= 80 },
@@ -33,7 +33,7 @@ const CASES = [
   { path: '/authorisation', q: { claim: 'Ozempic has been withdrawn from the EU market' }, check: (b) => b.verdict === 'False' },
   { path: '/authorisation', q: { claim: 'Ozempic was approved in the EU in 2018' }, check: (b) => b.verdict === 'True' },
   { path: '/authorisation', q: { claim: 'Keytruda is an orphan medicine in the EU' }, check: (b) => b.verdict === 'False' },
-  { path: '/authorisation', q: { claim: 'Ozempic is approved by the FDA' }, check: (b) => b.verdict === 'Unverified' },
+  { path: '/authorisation', q: { claim: 'Ozempic is approved by the FDA' }, check: (b) => b.verdict === 'True' },
   { path: '/authorisation', q: { claim: 'Vitamin water cures colds' }, check: (b) => b.verdict === 'Unverified' },
 ];
 

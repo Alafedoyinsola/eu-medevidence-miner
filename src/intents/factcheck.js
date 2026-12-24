@@ -4,6 +4,7 @@
 //  - claims about FDA approval, checked against Drugs@FDA and the FDA label (fdacheck.js);
 //  - health-effect claims ("X prevents Y"), judged on PubMed review conclusions (evidence.js);
 //  - claims comparing dated earthquakes, on the USGS catalogue (quakecheck.js);
+//  - claims that a national figure rose or fell, on World Bank data (statcheck.js);
 //  - any other claim, judged on Wikipedia's misconception lists and articles (general.js);
 //  - a claim none of these settles, read by a language model over the fetched evidence, when one is
 //    configured (llmverdict.js).
@@ -16,6 +17,7 @@ import { LABEL_REQUEST, labelCheck } from './labelcheck.js';
 import { PUBCHEM_REQUEST, pubchemCheck } from './pubchemcheck.js';
 import { QUAKE_CLAIM, quakeCheck } from './quakecheck.js';
 import { RECALL_REQUEST, recallCheck } from './recallcheck.js';
+import { statCheck } from './statcheck.js';
 import { generalCheck } from './general.js';
 import { holderCheck } from './holdercheck.js';
 import { llmRewrite, llmVerdict } from './llmverdict.js';
@@ -94,6 +96,9 @@ async function rulesCheck(input) {
     const e = await quakeCheck(claim).catch(() => null);
     if (e) return e;
   }
+  // a national figure that rose or fell between two years: compared on the World Bank's series
+  const stat = await statCheck(claim).catch(() => null);
+  if (stat) return stat;
   // 'verify the FDA label for X': answered from the label itself
   if (LABEL_REQUEST.test(claim) && !euWords) {
     const l = await labelCheck(claim, extraFields(input));
