@@ -6,7 +6,7 @@ European clinical evidence, read live from the official registers, for Telegraph
 | Endpoint | Intent | Sources |
 |---|---|---|
 | `/trials?question=` | `RESEARCH_QUERY_GENERAL` | EU CTIS (euclinicaltrials.eu), ISRCTN; ClinicalTrials.gov for a named NCT study |
-| `/authorisation?claim=` | `FACT_CHECK_GENERAL` | EMA register of centrally authorised medicines, Drugs@FDA, FDA labels and FDA recalls (openFDA), PubChem, PubMed systematic reviews, English Wikipedia |
+| `/authorisation?claim=` | `FACT_CHECK_GENERAL` | EMA register of centrally authorised medicines, Drugs@FDA, FDA labels and FDA recalls (openFDA), PubChem, UniProt, PubMed systematic reviews, English Wikipedia |
 
 Registered on Telegraph as miner **#6391** (`euromed-evidence`) for those two Intents.
 The server also answers `/label?content=&fields=` (EMA EPAR SmPC set against the FDA label, via
@@ -65,6 +65,8 @@ contraindications that only the EU SmPC lists.
   compound's PubChem record (NIH National Library of Medicine, PUG REST): formula, molecular weight,
   exact mass, CAS number, IUPAC name and InChIKey. A formula, molar mass, CAS number, InChIKey or CID the
   text states is compared with the record (*"PubChem CID 2244 is ibuprofen"* → `False`, it is aspirin).
+- *Protein records*: *"UniProt P01308 is the insulin protein of 120 amino acids"* → `False` (UniProt gives 110).
+  Answered from the UniProtKB entry: accession, entry name, gene, organism, length, mass and review status.
 - *Health effects*: *"Vitamin C prevents the common cold"* → `False`, *"Smoking causes lung cancer"* →
   `True`. The checker searches PubMed for systematic reviews and meta-analyses (randomised trials if
   there are none) whose title names both the subject and the outcome, and reads each one's

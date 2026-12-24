@@ -4,6 +4,7 @@
 import { clip } from '../http.js';
 import { chat, llmEnabled, llmModel } from '../sources/llm.js';
 import { arxivPapers } from '../sources/arxiv.js';
+import { openAlexPapers } from '../sources/openalex.js';
 import { wikipediaEvidence } from './llmverdict.js';
 
 const SYSTEM = `You answer a research question using only the numbered passages given.
@@ -38,7 +39,7 @@ const wordRe = (w) => new RegExp(`(?<![\\p{L}\\p{N}])${(w.length > 6 ? low(w).re
 const has = (p, w) => wordRe(w).test(`${p.title} ${p.abstract}`);
 // say little about what a paper is on
 const VAGUE = /^(?:models?|systems?|approach(?:es)?|frameworks?|techniques?|strateg(?:y|ies)|mechanisms?|based|using|analysis|study|studies|design|performance|applications?|challenges?|solutions?|impacts?|effects?|different|their)$/;
-const asPassage = (p) => ({ title: `arXiv ${p.year}: ${p.title}`, url: p.url, text: clip(p.abstract, 1800), paper: true });
+const asPassage = (p) => ({ title: `${p.via ?? 'arXiv'} ${p.year}: ${p.title}`, url: p.url, text: clip(p.abstract, 1800), paper: true });
 
 /**
  * Up to five papers stating the first key word and at least two others (one, when only one other is
@@ -59,9 +60,22 @@ export function pickPapers(found, ws) {
   return out.slice(0, 5).map(({ p }) => asPassage(p));
 }
 
-/** Up to three arXiv abstracts that state the question's technical names and most of its other words. */
-async function papersFor(question) {
+/**
+ * Papers from arXiv; when it cannot be read or has none on the question, from OpenAlex. `unread`
+ * collects the sources that failed, so an answer never passes a failed search off as an empty one.
+ */
+async function papersFor(question, unread) {
   if (!RESEARCHY.test(question)) return [];
+  const found = await arxivFor(question).catch((err) => { console.error(`arXiv failed: ${err.message}`); unread.push('arXiv'); return []; });
+  if (found.length) return found;
+  const key = [...new Set(low(keyWords(question)).match(/[\p{L}\p{N}-]{4,}/gu) ?? [])].filter((w) => !VAGUE.test(w));
+  if (key.length < 2) return [];
+  const more = await openAlexPapers(key.slice(0, 7).join(' ')).catch((err) => { console.error(`OpenAlex failed: ${err.message}`); unread.push('OpenAlex'); return []; });
+  return pickPapers(more, key);
+}
+
+/** Up to three arXiv abstracts that state the question's technical names and most of its other words. */
+async function arxivFor(question) {
   const names = technicalNames(question);
   const ws = [...new Set(low(keyWords(question)).match(/[\p{L}\p{N}-]{4,}/gu) ?? [])].filter((w) => !/^(?:between|versus|research|papers?|literature|latest|recent|current|compare|comparison|methods?|says?|shows?|type)$/.test(w));
   // no technical name: papers on the first key word that also state some of the others. Asking for
@@ -80,11 +94,11 @@ async function papersFor(question) {
     .map(({ p }) => asPassage(p));
 }
 
-async function passages(question) {
+async function passages(question, unread) {
   const names = technicalNames(question);
   const [papers, wiki] = await Promise.all([
-    papersFor(question).catch(() => []),
-    wikipediaEvidence(question, { query: keyWords(question) }).catch(() => []),
+    papersFor(question, unread).catch(() => []),
+    wikipediaEvidence(question, { query: keyWords(question) }).catch((err) => { console.error(`Wikipedia failed: ${err.message}`); unread.push('Wikipedia'); return []; }),
   ]);
   // with papers in hand, an article that never mentions the technical name is about something else
   const kept = papers.length && names.length ? wiki.filter((e) => names.some((n) => low(`${e.title} ${e.text}`).includes(low(n)))) : wiki;
@@ -92,8 +106,8 @@ async function passages(question) {
 }
 
 /** { text, sources } for the question, or null when neither source has anything on it. */
-export async function backgroundAnswer(question) {
-  const ev = await passages(question);
+export async function backgroundAnswer(question, unread = []) {
+  const ev = await passages(question, unread);
   if (!ev.length) return null;
   const docs = ev.map((e, k) => `[${k + 1}] ${e.title}\n${e.text}`).join('\n\n');
   let answer = null;
@@ -104,6 +118,6 @@ export async function backgroundAnswer(question) {
   const refs = ev.map((e, k) => `[${k + 1}] ${e.title.replace(/^Wikipedia: /, '')} (${e.url})`).join('; ');
   const text = answer
     ? `${answer} Sources: ${refs}. (Answer written by a language model, ${llmModel()}, from these passages, which this service fetched itself.)`
-    : `From ${ev[0].paper ? 'arXiv' : 'Wikipedia'}: ${ev.slice(0, 2).map((e, k) => `[${k + 1}] ${e.title.replace(/^Wikipedia: /, '')}: ${clip(e.text, 500)}`).join(' ')} Sources: ${refs}.`;
+    : `From ${ev[0].paper ? ev[0].title.split(' ')[0] : 'Wikipedia'}: ${ev.slice(0, 2).map((e, k) => `[${k + 1}] ${e.title.replace(/^Wikipedia: /, '')}: ${clip(e.text, 500)}`).join(' ')} Sources: ${refs}.`;
   return { text, sources: ev.map((e) => e.url), modelWritten: Boolean(answer), papers: ev.filter((e) => e.paper).length };
 }

@@ -3,6 +3,7 @@
 //    centrally authorised medicines (status, dates, holder, orphan/conditional/biosimilar flags, indication);
 //  - claims about FDA approval, checked against Drugs@FDA and the FDA label (fdacheck.js);
 //  - health-effect claims ("X prevents Y"), judged on PubMed review conclusions (evidence.js);
+//  - claims about a protein's UniProt record (uniprotcheck.js);
 //  - claims comparing dated earthquakes, on the USGS catalogue (quakecheck.js);
 //  - claims that a national figure rose or fell, on World Bank data (statcheck.js);
 //  - any other claim, judged on Wikipedia's misconception lists and articles (general.js);
@@ -15,6 +16,7 @@ import { evidenceCheck, parseEffectClaim } from './evidence.js';
 import { FDA_CLAIM, fdaCheck } from './fdacheck.js';
 import { LABEL_REQUEST, labelCheck } from './labelcheck.js';
 import { PUBCHEM_REQUEST, pubchemCheck } from './pubchemcheck.js';
+import { UNIPROT_REQUEST, uniprotCheck } from './uniprotcheck.js';
 import { QUAKE_CLAIM, quakeCheck } from './quakecheck.js';
 import { RECALL_REQUEST, recallCheck } from './recallcheck.js';
 import { describeRanking, fifaQuestion, fifaRankings } from './fifaranking.js';
@@ -86,6 +88,12 @@ async function rulesCheck(input) {
   if (PUBCHEM_REQUEST.test(claim)) {
     const p = await pubchemCheck(claim).catch(() => null);
     if (p) return p;
+  }
+  // a protein's UniProt entry: answered from the entry, never from a medicine that shares a word with it
+  if (UNIPROT_REQUEST.test(claim)) {
+    const u = await uniprotCheck(claim).catch(() => null);
+    if (u) return u;
+    return generalCheck(claim, unverified);
   }
   // 'verify FDA enforcement record D-0196-2027': answered from the recall record itself
   if (RECALL_REQUEST.test(claim)) {

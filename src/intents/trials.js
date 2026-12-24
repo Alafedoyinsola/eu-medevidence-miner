@@ -94,10 +94,11 @@ async function runResearch(input) {
   const trialQuestion = q.phases.length || /\b(?:trials?|stud(?:y|ies)|registr\w*|recruit\w*|enrol\w*|sponsor\w*|phase|ctis|eudract|isrctn|clinicaltrials)\b/i.test(question);
   // ("improve" or "reduce" alone does not make a question medical: PubMed had nothing on it either)
   if (!trialQuestion && !L && !(c?.trials.length) && !(i?.trials.length)) {
-    const bg = await backgroundAnswer(question).catch(() => null);
+    const unread = [];
+    const bg = await backgroundAnswer(question, unread).catch(() => null);
     if (bg) {
       if (noPubMed) bg.text += ' PubMed could not be read just now, so published trials and reviews are not covered.';
-      const brief = clip(`${bg.papers ? 'arXiv+' : ''}wiki${bg.modelWritten ? '+ans' : ''} ${bg.sources.length}: ${question}`, 80);
+      const brief = clip(`${bg.papers ? 'papers+' : ''}wiki${bg.modelWritten ? '+ans' : ''} ${bg.sources.length}: ${question}`, 80);
       return {
         answer: bg.papers ? bg.text : `${bg.text} ${registersRead.length ? `No clinical trial matching this question is registered in ${registersRead.join(' or ')} as of ${today}.` : ''}`.trim(),
         brief, source_count: bg.sources.length, sources: bg.sources, parsed: q, as_of: today, ctis: null, isrctn: null,
@@ -105,7 +106,7 @@ async function runResearch(input) {
     }
     // a technical request with nothing found: say so, rather than report an empty trials register
     if (/\b(?:research synthesis|literature|algorithms?|protocols?|benchmarks?|software|blockchain|network|engineering)\b/i.test(question)) {
-      return { answer: `No source this service reads (Wikipedia, arXiv, and the EU CTIS and ISRCTN trial registers) returned anything on "${clip(question, 200)}" as of ${today}, so no finding is reported. That is a limit of this search, not evidence that nothing is published.`, brief: clip(`No source found: ${question}`, 80), source_count: 0, sources: [], parsed: q, as_of: today, ctis: null, isrctn: null };
+      return { answer: `No source this service read (${['Wikipedia', 'arXiv', 'OpenAlex'].filter((x) => !unread.includes(x)).concat(registersRead).join(', ')}) returned anything on "${clip(question, 200)}" as of ${today}, so no finding is reported.${unread.length ? ` ${unread.join(' and ')} could not be read just now, so papers there may have been missed: ask again shortly.` : ''} That is a limit of this search, not evidence that nothing is published.`, brief: clip(`No source found: ${question}`, 80), source_count: 0, sources: [], parsed: q, as_of: today, ctis: null, isrctn: null };
     }
   }
 
