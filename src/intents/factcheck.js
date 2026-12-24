@@ -17,6 +17,7 @@ import { LABEL_REQUEST, labelCheck } from './labelcheck.js';
 import { PUBCHEM_REQUEST, pubchemCheck } from './pubchemcheck.js';
 import { QUAKE_CLAIM, quakeCheck } from './quakecheck.js';
 import { RECALL_REQUEST, recallCheck } from './recallcheck.js';
+import { describeRanking, fifaQuestion, fifaRankings } from './fifaranking.js';
 import { statCheck } from './statcheck.js';
 import { generalCheck } from './general.js';
 import { holderCheck } from './holdercheck.js';
@@ -99,6 +100,12 @@ async function rulesCheck(input) {
   // a national figure that rose or fell between two years: compared on the World Bank's series
   const stat = await statCheck(claim).catch(() => null);
   if (stat) return stat;
+  // a claim on the current FIFA ranking: the model judges it on the table itself
+  const fifa = fifaQuestion(claim);
+  if (fifa) {
+    const t = await fifaRankings(fifa.sex).catch(() => null);
+    if (t && (!fifa.year || fifa.year === t.year)) return unverified(describeRanking(t, claim), [t.official, t.page]);
+  }
   // 'verify the FDA label for X': answered from the label itself
   if (LABEL_REQUEST.test(claim) && !euWords) {
     const l = await labelCheck(claim, extraFields(input));

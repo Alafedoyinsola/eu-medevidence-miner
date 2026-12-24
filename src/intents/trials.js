@@ -4,6 +4,7 @@ import { COUNTRIES, NON_CTIS, parseTrialQuestion } from '../parse.js';
 import { ctisTrials } from '../sources/ctis.js';
 import { isrctnTrials } from '../sources/isrctn.js';
 import { NCT_QUESTION, nctAnswer } from './nctlookup.js';
+import { fifaAnswer } from './fifaranking.js';
 import { namesNoCondition, registerCounts } from './registercounts.js';
 import { EUCT_QUESTION, euctAnswer } from './euctlookup.js';
 import { asksForEvidence, describeLiterature, literature, summarise, topicOf } from './literature.js';
@@ -39,6 +40,9 @@ async function runResearch(input) {
     const e = await euctAnswer(question);
     if (e) return e;
   }
+  // the current FIFA ranking changes every few weeks: read from its table, not from article text
+  const fifa = await fifaAnswer(question).catch(() => null);
+  if (fifa) return fifa;
   const q = parseTrialQuestion(topicOf(question));
   // places or phases but no condition: a question about the registers themselves
   if (q.countries.length && /\b(?:trials?|stud(?:y|ies)|registr\w*|registers?)\b/i.test(question) && namesNoCondition(q.condition)) {
