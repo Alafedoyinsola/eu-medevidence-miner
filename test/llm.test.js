@@ -95,3 +95,21 @@ test('the second provider answers when the main model is out of requests, and it
     for (const k of ['LLM_API_KEY', 'LLM_MODEL', 'LLM_BASE_URL', 'LLM2_API_KEY', 'LLM2_MODEL']) delete process.env[k];
   }
 });
+
+test('a reply cut off mid-sentence goes to the next model, and Gemini gets room to finish', async () => {
+  Object.assign(process.env, { LLM_API_KEY: 'k-one', LLM_MODEL: 'main-cut', LLM_BASE_URL: 'https://api.groq.com/openai/v1', LLM2_API_KEY: 'k-two', LLM2_MODEL: 'gemini-cut,gemini-whole' });
+  const real = globalThis.fetch; const room = {};
+  globalThis.fetch = async (url, o) => {
+    const { model, max_tokens } = JSON.parse(o.body); room[model] = max_tokens;
+    const cut = /cut/.test(model);
+    return new Response(JSON.stringify({ choices: [{ finish_reason: cut ? 'length' : 'stop', message: { content: cut ? 'They reduced the' : 'They reduced deaths.' } }] }));
+  };
+  try {
+    const { chat } = await import('../src/sources/llm.js');
+    assert.equal(await chat([{ role: 'user', content: 'x' }], { maxTokens: 900 }), 'They reduced deaths.');
+    assert.equal(room['main-cut'], 900); assert.ok(room['gemini-whole'] >= 8000);
+  } finally {
+    globalThis.fetch = real;
+    for (const k of ['LLM_API_KEY', 'LLM_MODEL', 'LLM_BASE_URL', 'LLM2_API_KEY', 'LLM2_MODEL']) delete process.env[k];
+  }
+});
