@@ -3,6 +3,7 @@
 //    centrally authorised medicines (status, dates, holder, orphan/conditional/biosimilar flags, indication);
 //  - claims about FDA approval, checked against Drugs@FDA and the FDA label (fdacheck.js);
 //  - health-effect claims ("X prevents Y"), judged on PubMed review conclusions (evidence.js);
+//  - claims comparing dated earthquakes, on the USGS catalogue (quakecheck.js);
 //  - any other claim, judged on Wikipedia's misconception lists and articles (general.js);
 //  - a claim none of these settles, read by a language model over the fetched evidence, when one is
 //    configured (llmverdict.js).
@@ -13,6 +14,7 @@ import { evidenceCheck, parseEffectClaim } from './evidence.js';
 import { FDA_CLAIM, fdaCheck } from './fdacheck.js';
 import { LABEL_REQUEST, labelCheck } from './labelcheck.js';
 import { PUBCHEM_REQUEST, pubchemCheck } from './pubchemcheck.js';
+import { QUAKE_CLAIM, quakeCheck } from './quakecheck.js';
 import { RECALL_REQUEST, recallCheck } from './recallcheck.js';
 import { generalCheck } from './general.js';
 import { holderCheck } from './holdercheck.js';
@@ -86,6 +88,11 @@ async function rulesCheck(input) {
   if (RECALL_REQUEST.test(claim)) {
     const r = await recallCheck(claim).catch(() => null);
     if (r) return r;
+  }
+  // dated earthquakes: compared on the USGS catalogue's own figures
+  if (QUAKE_CLAIM.test(claim)) {
+    const e = await quakeCheck(claim).catch(() => null);
+    if (e) return e;
   }
   // 'verify the FDA label for X': answered from the label itself
   if (LABEL_REQUEST.test(claim) && !euWords) {

@@ -76,9 +76,9 @@ async function runResearch(input) {
   if (!wantsEvidence && !trialQuestion && !L && !(c?.trials.length) && !(i?.trials.length)) {
     const bg = await backgroundAnswer(question).catch(() => null);
     if (bg) {
-      const brief = clip(`wiki${bg.modelWritten ? '+ans' : ''} ${bg.sources.length}: ${question}`, 80);
+      const brief = clip(`${bg.papers ? 'arXiv+' : ''}wiki${bg.modelWritten ? '+ans' : ''} ${bg.sources.length}: ${question}`, 80);
       return {
-        answer: `${bg.text} No clinical trial matching this question is registered in EU CTIS or ISRCTN as of ${today}.`,
+        answer: bg.papers ? bg.text : `${bg.text} No clinical trial matching this question is registered in EU CTIS or ISRCTN as of ${today}.`,
         brief, source_count: bg.sources.length, sources: bg.sources, parsed: q, as_of: today, ctis: null, isrctn: null,
       };
     }
