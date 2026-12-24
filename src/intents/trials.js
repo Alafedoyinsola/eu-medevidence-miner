@@ -92,6 +92,10 @@ async function runResearch(input) {
         brief, source_count: bg.sources.length, sources: bg.sources, parsed: q, as_of: today, ctis: null, isrctn: null,
       };
     }
+    // a technical request with nothing found: say so, rather than report an empty trials register
+    if (/\b(?:research synthesis|literature|algorithms?|protocols?|benchmarks?|software|blockchain|network|engineering)\b/i.test(question)) {
+      return { answer: `No source this service reads (Wikipedia, arXiv, and the EU CTIS and ISRCTN trial registers) returned anything on "${clip(question, 200)}" as of ${today}, so no finding is reported. That is a limit of this search, not evidence that nothing is published.`, brief: clip(`No source found: ${question}`, 80), source_count: 0, sources: [], parsed: q, as_of: today, ctis: null, isrctn: null };
+    }
   }
 
   const where = q.countries.length ? q.countries.map((x) => (x === '*EU' ? 'the EU/EEA' : x)).join(', ') : 'any country';

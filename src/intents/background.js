@@ -33,21 +33,51 @@ export const technicalNames = (q) => [...new Set((subjectOf(q).match(/[\p{L}\p{N
 const RESEARCHY = /\b(?:research|papers?|literature|state[- ]of[- ]the[- ]art|benchmarks?|algorithms?|preprints?|arxiv|synthesis)\b/i;
 const low = (s) => s.toLowerCase();
 
+// the word itself or a near form of it ("pruning", "pruned"), never a piece of another ("rent" in "current")
+const wordRe = (w) => new RegExp(`(?<![\\p{L}\\p{N}])${(w.length > 6 ? low(w).replace(/(?:ing|ed|es|s)$/, '') : low(w).replace(/s$/, '')).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\p{L}{0,4}(?![\\p{L}\\p{N}])`, 'iu');
+const has = (p, w) => wordRe(w).test(`${p.title} ${p.abstract}`);
+// say little about what a paper is on
+const VAGUE = /^(?:models?|systems?|approach(?:es)?|frameworks?|techniques?|strateg(?:y|ies)|mechanisms?|based|using|analysis|study|studies|design|performance|applications?|challenges?|solutions?|impacts?|effects?|different|their)$/;
+const asPassage = (p) => ({ title: `arXiv ${p.year}: ${p.title}`, url: p.url, text: clip(p.abstract, 1800), paper: true });
+
+/**
+ * Up to five papers stating the first key word and at least two others (one, when only one other is
+ * asked), so that each key word some paper covers is covered, then the ones stating most of them.
+ */
+export function pickPapers(found, ws) {
+  const [main, ...others] = ws;
+  // a word few of the papers state says more about the question than one most of them do
+  const weight = new Map(others.map((w) => [w, Math.log(1 + found.length / (1 + found.filter((p) => has(p, w)).length))]));
+  const value = (x) => x.hits.reduce((n, w) => n + weight.get(w) * (wordRe(w).test(x.p.title) ? 3 : 1), 0);
+  const scored = found.filter((p) => has(p, main))
+    .map((p) => ({ p, hits: others.filter((w) => has(p, w)), title: ws.filter((w) => wordRe(w).test(p.title)).length }))
+    .filter((x) => x.hits.length >= Math.min(2, others.length) && x.title > 0)
+    .sort((a, b) => value(b) - value(a));
+  const out = scored.slice(0, 2);
+  for (const w of others) if (!out.some((x) => x.hits.includes(w))) { const x = scored.find((y) => !out.includes(y) && y.hits.includes(w)); if (x) out.push(x); }
+  for (const x of scored) if (out.length < 5 && !out.includes(x)) out.push(x);
+  return out.slice(0, 5).map(({ p }) => asPassage(p));
+}
+
 /** Up to three arXiv abstracts that state the question's technical names and most of its other words. */
 async function papersFor(question) {
   if (!RESEARCHY.test(question)) return [];
   const names = technicalNames(question);
   const ws = [...new Set(low(keyWords(question)).match(/[\p{L}\p{N}-]{4,}/gu) ?? [])].filter((w) => !/^(?:between|versus|research|papers?|literature|latest|recent|current|compare|comparison|methods?|says?|shows?|type)$/.test(w));
-  const terms = names.length ? names.slice(0, 2) : ws.slice(0, 4);
-  if (!names.length && terms.length < 2) return [];
-  const others = names.length ? ws.filter((w) => !names.some((n) => low(n) === w)).slice(0, 4) : [];
+  // no technical name: papers on the first key word that also state some of the others. Asking for
+  // all of them at once finds nothing for a question that joins two subjects ("pruning and rent")
+  if (!names.length) {
+    const key = ws.filter((w) => !VAGUE.test(w));
+    return key.length < 2 ? [] : pickPapers(await arxivPapers(key.slice(0, 1), key.slice(1, 7), 25), key);
+  }
+  const terms = names.slice(0, 2);
+  const others = ws.filter((w) => !names.some((n) => low(n) === w)).slice(0, 4);
   let found = await arxivPapers(terms, others);
   if (!found.length && others.length) found = await arxivPapers(terms);
-  const has = (p, w) => low(`${p.title} ${p.abstract}`).includes(low(w).replace(/s$/, ''));
   return found.map((p) => ({ p, n: ws.filter((w) => has(p, w)).length + terms.filter((w) => low(p.title).includes(low(w))).length * 2 }))
     .filter(({ p }) => terms.every((w) => has(p, w)))
     .sort((a, b) => b.n - a.n).slice(0, 3)
-    .map(({ p }) => ({ title: `arXiv ${p.year}: ${p.title}`, url: p.url, text: clip(p.abstract, 1800), paper: true }));
+    .map(({ p }) => asPassage(p));
 }
 
 async function passages(question) {
@@ -58,7 +88,7 @@ async function passages(question) {
   ]);
   // with papers in hand, an article that never mentions the technical name is about something else
   const kept = papers.length && names.length ? wiki.filter((e) => names.some((n) => low(`${e.title} ${e.text}`).includes(low(n)))) : wiki;
-  return [...papers, ...kept].slice(0, 5);
+  return [...papers, ...kept].slice(0, 6);
 }
 
 /** { text, sources } for the question, or null when neither source has anything on it. */

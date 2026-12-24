@@ -34,3 +34,17 @@ test('arXiv entries are read with title, year, abstract and link', () => {
   assert.deepEqual(parseArxiv('<feed><entry><id>http://arxiv.org/abs/1</id><title>A\n B</title><published>2025-01-02</published><summary>Text &amp; more</summary></entry></feed>'),
     [{ title: 'A B', year: '2025', abstract: 'Text & more', url: 'https://arxiv.org/abs/1' }]);
 });
+
+test('papers for a question joining two subjects cover both, and drop side matches', async () => {
+  const { pickPapers } = await import('../src/intents/background.js');
+  const p = (title, abstract) => ({ title, abstract, year: '2024', url: title });
+  const found = [p('Cache eviction in databases', 'cache eviction policies for storage'), p('Cache pricing for databases', 'cache pricing and storage of data'), p('Gardens', 'cache eviction storage'), p('Cache art', 'cache paintings')];
+  assert.deepEqual(pickPapers(found, ['cache', 'eviction', 'pricing', 'storage']).map((x) => x.url).sort(), ['Cache eviction in databases', 'Cache pricing for databases']);
+});
+
+test('a key word inside another word does not count', async () => {
+  const { pickPapers } = await import('../src/intents/background.js');
+  const p = (title, abstract) => ({ title, abstract, year: '2024', url: title });
+  assert.deepEqual(pickPapers([p('Bridge loads', 'the current apparent bridge art')], ['bridge', 'rent', 'parent']), []);
+  assert.equal(pickPapers([p('Bridge rents', 'pruned bridge rent')], ['bridge', 'rent', 'pruning']).length, 1);
+});
