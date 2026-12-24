@@ -120,7 +120,7 @@ these in the host's environment (on Render: the service's *Environment* page), n
 | `LLM_API_KEY` | the provider's API key |
 | `LLM_MODEL` | the model id exactly as the provider lists it |
 | `LLM_BASE_URL` | the API root; default `https://api.groq.com/openai/v1`. Google AI Studio: `https://generativelanguage.googleapis.com/v1beta/openai`. OpenRouter: `https://openrouter.ai/api/v1` |
-| `LLM2_API_KEY` | Optional second provider, asked when the main model fails or is out of requests. Default Google Gemini (`gemini-3.8-flash`, then `gemini-3.5-flash-lite`); change with `LLM2_BASE_URL` and `LLM2_MODEL`. |
+| `LLM2_API_KEY` | Optional second provider, asked when the main model fails or is out of requests. Default Google Gemini (`gemini-3.5-flash-lite`, then `gemini-3.8-flash`); change with `LLM2_BASE_URL` and `LLM2_MODEL`. |
 
 With a model configured, verdicts the rules reach (EMA, FDA, PubMed, Wikipedia) are also reworded
 by it: the verdict and sources stay the rule check's own, the model only restates the check's record
