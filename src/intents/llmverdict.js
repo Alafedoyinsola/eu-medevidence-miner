@@ -20,16 +20,23 @@ const DIMENSIONS = [
   [/\b(?:heavier|lighter|heaviest|weighs|weight)\b/i, ['weight', 'weighs', 'tonnes', 'tons', 'mass']],
 ];
 
+const TASK = /^\s*(?:please\s+)?(?:analy[sz]e|compare|assess|evaluate|examine|explain|describe|discuss|investigate|explore|identify|outline|review|summari[sz]e|research|find|list)\s+(?:the\s+)?/i;
+/** The names a question is about, without its instruction word or a bracketed abbreviation. */
+export const namesIn = (q) => [...new Set(q.replace(TASK, '').replace(/\s*\([A-Z][A-Z\d-]+\)/g, '').match(/\b[A-Z][\p{L}\d'’-]+(?:\s+(?:(?:of|the|de|van|von|da|and|&)\s+)*[A-Z][\p{L}\d'’-]+)+/gu) ?? [])];
+
 /** Up to four on-topic Wikipedia passages: each article's opening and its sentences closest to the claim. */
 export async function wikipediaEvidence(claim, { query } = {}) {
   const caps = (claim.match(/\b[A-Z][\p{L}\d'’-]+(?:\s+(?:of|the|de|van|von|da|and|&)?\s*[A-Z][\p{L}\d'’-]+)*/gu) ?? []).filter((n, i) => i > 0 || n.split(/\s+/).length > 1);
   // each named subject's own article first, then what a search for the whole claim finds
-  const named = await Promise.all(caps.slice(0, 2).map((n) => titleFor(n).catch(() => null)));
+  const subjects = query ? [...new Set([...namesIn(claim), ...caps.filter((n) => !TASK.test(`${n} `))])].slice(0, 3) : caps.slice(0, 2);
+  const named = await Promise.all(subjects.map((n) => titleFor(n).catch(() => null)));
   // a question: the search on its key words leads, as its capitalised words may name something else
   const titles = query
     ? await (async () => {
       const found = await search(query, 4);
-      const both = named.filter((t) => t && found.includes(t));
+      // full names ("Hodgkinson Goldfield") lead; a single capitalised word only when the search agrees
+      const full = namesIn(claim).length;
+      const both = named.filter((t, k) => t && (k < Math.min(full, 2) || found.includes(t)));
       return [...new Set([...both, ...found, ...named.filter(Boolean)])].slice(0, 4);
     })()
     : [...new Set([...named.filter(Boolean), ...(await search(claim, 3))])].slice(0, 4);

@@ -71,3 +71,12 @@ test('"improve" in a question that is not medical still reaches Wikipedia', asyn
     assert.match((await researchTrials({ question: 'How do hash tables reduce collisions with chaining?' })).answer, /PubMed could not be read just now/);
   } finally { globalThis.fetch = real; }
 });
+
+test('the names in a question are read without its instruction word', async () => {
+  const { namesIn } = await import('../src/intents/llmverdict.js');
+  const { keyWords } = await import('../src/intents/background.js');
+  const q = 'Examine the Royal Observatory of Belgium (ROB) sunspot records for the Maunder Minimum.';
+  assert.deepEqual(namesIn(q), ['Royal Observatory of Belgium', 'Maunder Minimum']);
+  assert.equal(keyWords(q), 'Royal Observatory Belgium sunspot records Maunder Minimum');
+  assert.deepEqual(namesIn('How do tides work?'), []);
+});

@@ -26,7 +26,7 @@ const REQUEST = /^\s*(?:please\s+)?(?:(?:can|could)\s+you\s+)?(?:provide|give(?:
 export const subjectOf = (q) => { const s = q.replace(REQUEST, ''); return s.trim().length > 3 ? s : q; };
 
 /** The question's key words, for a Wikipedia search. */
-export const keyWords = (q) => subjectOf(q).replace(/[?!.]+$/, '').split(/\s+/).filter((w) => !QWORDS.has(w.toLowerCase())).join(' ');
+export const keyWords = (q) => subjectOf(q).replace(/^\s*(?:please\s+)?(?:analy[sz]e|assess|evaluate|examine|explain|describe|discuss|investigate|explore|outline)\s+/i, '').replace(/\s*\([A-Z][A-Z\d-]+\)/g, '').replace(/[?!.]+$/, '').split(/\s+/).filter((w) => !QWORDS.has(w.toLowerCase())).join(' ');
 
 /** Technical names (zkEVM, BERT, GPT-4): words with a capital after the first letter. */
 export const technicalNames = (q) => [...new Set((subjectOf(q).match(/[\p{L}\p{N}][\p{L}\p{N}-]*/gu) ?? []).filter((w) => w.length > 2 && /\p{L}.*\p{Lu}/u.test(w) && /^[\p{L}\p{N}-]+$/u.test(w)))].slice(0, 3);
