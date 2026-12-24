@@ -59,24 +59,27 @@ function overlap(a, words) {
 
 /**
  * Reviews and RCTs for the question. Searches with every topic word, then with fewer, and keeps
- * the articles that state the most topic words. Null when PubMed holds nothing relevant.
+ * the articles that state the most topic words. Null when PubMed holds nothing relevant; throws when it cannot be read.
  */
 export async function literature(question, max = 4) {
   const words = evidenceTerms(question).slice(0, 8);
   if (!words.length) return null;
   const seen = new Map();
   let total = 0;
+  let read = 0;
   const lengths = [...new Set([words.length, Math.ceil(words.length * 0.75), Math.ceil(words.length / 2)])].filter((n) => n >= Math.min(2, words.length));
   for (const n of lengths) {
     const query = words.slice(0, n).join(' ');
     const got = await Promise.all(TIERS.map((tier) => findArticles(query, tier, 8).catch(() => null)));
     got.forEach((r, k) => {
       if (!r) return;
+      read++;
       if (n === lengths[0]) total += r.count;
       for (const a of r.articles) if (!seen.has(a.pmid)) seen.set(a.pmid, { ...a, kind: TIERS[k].kind, tier: k });
     });
     if (seen.size >= 8) break;
   }
+  if (!read) throw new Error('PubMed could not be read'); // not the same as holding nothing
   const need = Math.max(2, Math.ceil(words.length * 0.6) + 1);
   const ranked = [...seen.values()].map((a) => ({ ...a, score: overlap(a, words) + (a.tier === 0 ? 1 : 0) }))
     .filter((a) => a.score >= need).sort((x, y) => y.score - x.score || Number(y.year) - Number(x.year));

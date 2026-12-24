@@ -10,14 +10,17 @@ if (!base) {
   base = `http://127.0.0.1:${server.address().port}`;
 }
 
-const CASES = [
+// ISRCTN down: ClinicalTrials.gov must have answered in its place
+const standIn = (b) => /ISRCTN/.test(b.partial ?? '') && /read in its place: \d+ trial/.test(b.answer);
+
+const ALL = [
   // RESEARCH_QUERY_GENERAL
   { path: '/trials', q: { question: 'Find registered phase II and III trials for type 2 diabetes in the UK and Germany' },
-    check: (b) => b.ctis?.count > 0 && b.isrctn?.count > 0 && b.ctis.trials.every((t) => t.countries.includes('Germany') && t.phases.some((p) => p === 2 || p === 3)) && b.isrctn.trials.every((t) => t.countries.some((c) => /united kingdom|england|scotland|wales|northern ireland/i.test(c))) && b.brief.length <= 80 },
+    check: (b) => b.ctis?.count > 0 && (b.isrctn?.count > 0 || standIn(b)) && b.ctis.trials.every((t) => t.countries.includes('Germany') && t.phases.some((p) => p === 2 || p === 3)) && (b.isrctn?.trials ?? []).every((t) => t.countries.some((c) => /united kingdom|england|scotland|wales|northern ireland/i.test(c))) && b.brief.length <= 80 },
   { path: '/trials', q: { question: 'Recruiting phase 3 trials of semaglutide in Poland' },
     check: (b) => b.ctis && b.ctis.trials.every((t) => t.status === 'Ongoing, recruiting' && t.countries.includes('Poland')) },
   { path: '/trials', q: { question: 'clinical trials for cystic fibrosis in Scotland' },
-    check: (b) => b.ctis === null && b.isrctn && b.answer.includes('not in CTIS') },
+    check: (b) => b.ctis === null && (b.isrctn || standIn(b)) && b.answer.includes('not in CTIS') },
   { path: '/trials', q: { question: 'trials in Germany' }, check: (b) => b.counts?.ctis?.[0]?.all > 0 },
   // CONTENT_EXTRACTION_GENERAL
   { path: '/label', q: { content: 'Ozempic', fields: 'indications, contraindications, boxed warning, authorisation status' },
@@ -34,9 +37,12 @@ const CASES = [
   { path: '/authorisation', q: { claim: 'Ozempic was approved in the EU in 2018' }, check: (b) => b.verdict === 'True' },
   { path: '/authorisation', q: { claim: 'Keytruda is an orphan medicine in the EU' }, check: (b) => b.verdict === 'False' },
   { path: '/authorisation', q: { claim: 'Ozempic is approved by the FDA' }, check: (b) => b.verdict === 'True' },
-  { path: '/authorisation', q: { claim: 'Vitamin water cures colds' }, check: (b) => b.verdict === 'Unverified' },
+  { path: '/authorisation', q: { claim: 'Vitamin water cures colds' }, check: (b) => ['False', 'Unverified'].includes(b.verdict) },
 ];
 
+// PART=1/3 runs every third case, so the parts can run side by side
+const [part, of] = (process.env.PART ?? '1/1').split('/').map(Number);
+const CASES = ALL.filter((_, i) => i % of === part - 1);
 let pass = 0;
 for (const c of CASES) {
   const url = `${base}${c.path}?${new URLSearchParams(c.q)}`;

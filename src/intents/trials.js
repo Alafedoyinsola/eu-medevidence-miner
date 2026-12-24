@@ -51,11 +51,12 @@ async function runResearch(input) {
     if (counts) return counts;
   }
   const wantsEvidence = asksForEvidence(question);
+  let noPubMed = false;
   const litP = wantsEvidence
     ? literature(question).then(async (lit) => {
       if (lit && llmEnabled()) lit.summary = await summarise(question, lit, chat).catch(() => null);
       return lit;
-    }).catch(() => null)
+    }).catch(() => { noPubMed = true; return null; })
     : null;
   if (!q.condition || q.condition.length < 3) throw new InputError('no condition or product could be read from the question; name one, e.g. "phase III trials for psoriasis in Germany"');
 
@@ -87,14 +88,18 @@ async function runResearch(input) {
 
   const L = lit ? describeLiterature(lit) : null;
 
+  const registersRead = [c && 'EU CTIS', i && 'ISRCTN'].filter(Boolean);
+
   // not a trials or evidence question and the registers have nothing: answer it from Wikipedia
   const trialQuestion = q.phases.length || /\b(?:trials?|stud(?:y|ies)|registr\w*|recruit\w*|enrol\w*|sponsor\w*|phase|ctis|eudract|isrctn|clinicaltrials)\b/i.test(question);
-  if (!wantsEvidence && !trialQuestion && !L && !(c?.trials.length) && !(i?.trials.length)) {
+  // ("improve" or "reduce" alone does not make a question medical: PubMed had nothing on it either)
+  if (!trialQuestion && !L && !(c?.trials.length) && !(i?.trials.length)) {
     const bg = await backgroundAnswer(question).catch(() => null);
     if (bg) {
+      if (noPubMed) bg.text += ' PubMed could not be read just now, so published trials and reviews are not covered.';
       const brief = clip(`${bg.papers ? 'arXiv+' : ''}wiki${bg.modelWritten ? '+ans' : ''} ${bg.sources.length}: ${question}`, 80);
       return {
-        answer: bg.papers ? bg.text : `${bg.text} No clinical trial matching this question is registered in EU CTIS or ISRCTN as of ${today}.`,
+        answer: bg.papers ? bg.text : `${bg.text} ${registersRead.length ? `No clinical trial matching this question is registered in ${registersRead.join(' or ')} as of ${today}.` : ''}`.trim(),
         brief, source_count: bg.sources.length, sources: bg.sources, parsed: q, as_of: today, ctis: null, isrctn: null,
       };
     }
@@ -111,7 +116,7 @@ async function runResearch(input) {
   if (L && wantsEvidence) parts.push(L.text);
   // an evidence question the registers have nothing for: one line, not an empty register report
   const noTrials = L && wantsEvidence && !(c?.trials.length) && !(i?.trials.length);
-  if (noTrials) parts.push(`No matching trial is registered in EU CTIS or ISRCTN as of ${today}.`);
+  if (noTrials) { if (registersRead.length) parts.push(`No matching trial is registered in ${registersRead.join(' or ')} as of ${today}.`); }
   else parts.push(`As of ${today}, registered trials for ${scope}.`);
   if (noTrials) { /* nothing more to say about the registers */ } else if (c) {
     parts.push(`EU CTIS: ${c.trials.length} trial${c.trials.length === 1 ? '' : 's'}${c.trials.length ? ` (${tally(c.trials)})` : ''}${c.truncated ? `; read the ${c.read} most recent of ${c.register_total} matches, so older trials may be missing` : ''}.`);

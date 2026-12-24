@@ -49,3 +49,25 @@ test('ClinicalTrials.gov stands in when ISRCTN is down', async () => {
     assert.ok(asked.some((u) => /query\.locn=%22Wales%22/.test(u)));
   } finally { globalThis.fetch = real; }
 });
+
+test('"improve" in a question that is not medical still reaches Wikipedia', async () => {
+  const { researchTrials } = await import('../src/intents/trials.js');
+  const real = globalThis.fetch;
+  let pubmed = () => new Response(JSON.stringify({ esearchresult: { idlist: [], count: '0' } }));
+  globalThis.fetch = async (u) => {
+    const url = String(u);
+    if (/esearch/.test(url)) return pubmed();
+    if (/euclinicaltrials/.test(url)) return new Response(JSON.stringify({ data: [], pagination: { totalRecords: 0, totalPages: 0 } }));
+    if (/wikipedia/.test(url) && /list=search/.test(url)) return new Response(JSON.stringify({ query: { search: [{ title: 'Hash table' }] } }));
+    if (/wikipedia/.test(url)) return new Response(JSON.stringify({ query: { pages: [{ title: 'Hash table', extract: 'A hash table is a data structure that maps keys to values by means of a hash function, so that lookups take constant time on average.' }] } }));
+    return new Response('down', { status: 503 });
+  };
+  try {
+    const r = await researchTrials({ question: 'How do hash tables improve lookup speed over lists?' });
+    assert.match(r.answer, /From Wikipedia: \[1\] Hash table/);
+    assert.ok(!/ISRCTN/.test(r.answer)); // it could not be read, so nothing is said of what it holds
+    assert.ok(!/PubMed/.test(r.answer));
+    pubmed = () => new Response('down', { status: 503 });
+    assert.match((await researchTrials({ question: 'How do hash tables reduce collisions with chaining?' })).answer, /PubMed could not be read just now/);
+  } finally { globalThis.fetch = real; }
+});
