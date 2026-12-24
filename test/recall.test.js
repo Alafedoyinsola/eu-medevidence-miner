@@ -33,3 +33,11 @@ test('a study answer puts the asked-for fields first', () => {
   const b = studySentence(s, 'Who sponsors NCT02366663 and what is its primary outcome?');
   assert.match(b, /^NCT02366663 \("[^"]+"\): lead sponsor City of Hope Medical Center; primary outcome "Progression-free survival"; results not posted; enrollment/);
 });
+
+test('an observational study has no phase to state, and its design is given', async () => {
+  const { studySentence } = await import('../src/intents/nctlookup.js');
+  const s = { id: 'NCT00000001', title: 'A cohort', status: 'recruiting', phases: [], study_type: 'observational', model: 'cohort', perspective: 'prospective', enrollment: 50, enrollment_type: 'estimated', conditions: [], interventions: [], primary_outcomes: [] };
+  const t = studySentence(s, 'phase and study type/design of NCT00000001');
+  assert.match(t, /phase not applicable \(observational study\)/);
+  assert.match(t, /observational, prospective, cohort/);
+});

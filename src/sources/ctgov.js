@@ -37,6 +37,10 @@ export async function ctgovStudy(nct) {
       enrollment: d.enrollmentInfo?.count ?? null,
       enrollment_type: words(d.enrollmentInfo?.type),
       allocation: words(d.designInfo?.allocation),
+      // how it is set up: cohort and prospective for an observational study, parallel and treatment for a trial
+      model: words(d.designInfo?.observationalModel ?? d.designInfo?.interventionModel),
+      perspective: words(d.designInfo?.timePerspective),
+      purpose: words(d.designInfo?.primaryPurpose),
       masking: words(d.designInfo?.maskingInfo?.masking),
       conditions: p.conditionsModule?.conditions ?? [],
       interventions: (p.armsInterventionsModule?.interventions ?? []).map((x) => x.name).filter(Boolean),

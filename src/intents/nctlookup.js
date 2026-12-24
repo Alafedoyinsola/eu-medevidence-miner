@@ -12,17 +12,17 @@ const has = (re, q) => re.test(q);
 export function studySentence(s, question) {
   const q = question;
   const enrol = s.enrollment != null ? `${s.enrollment} participants (${s.enrollment_type ?? 'type not stated'})` : 'not stated';
-  const phase = s.phases.length ? s.phases.join('/') : 'phase not stated';
+  const phase = s.phases.length ? s.phases.join('/') : s.study_type === 'observational' ? 'phase not applicable (observational study)' : 'phase not stated';
   const status = `${s.status ?? 'not stated'}${s.why_stopped ? `; why stopped: "${clip(s.why_stopped, 160)}"` : s.status && /terminated|withdrawn|suspended/.test(s.status) ? '; no reason given' : ''}`;
   const fields = [
     { asked: has(/\benrol+(?:ment|led)?\b|\bparticipants?\b|\bsample size\b/i, q), text: `enrollment ${enrol}` },
-    { asked: has(/\bphases?\b/i, q), text: phase },
+    { asked: has(/\bphases?\b/i, q), text: phase === 'not applicable' ? 'phase not applicable' : phase },
     { asked: has(/\bstatus\b|\bwhy\s*stopped\b|\bwhystopped\b|\bstopped\b|\bterminat|(?<!primary |secondary )\boutcome\b(?! measure)/i, q), text: `overall status ${status}` },
     { asked: has(/\bsponsor|\bfunded\b|\bfunder\b/i, q), text: `lead sponsor ${s.sponsor ?? 'not stated'}` },
     { asked: has(/\b(?:start|completion|dates?)\b/i, q), text: `started ${s.start ?? 'not stated'}, primary completion ${s.primary_completion ?? 'not stated'}, completion ${s.completion ?? 'not stated'}` },
     { asked: has(/\bconditions?\b|\bdisease\b/i, q), text: `conditions ${s.conditions.join(', ') || 'not stated'}` },
     { asked: has(/\binterventions?\b|\bdrugs?\b|\barms?\b/i, q), text: `interventions ${s.interventions.join(', ') || 'not stated'}` },
-    { asked: has(/\b(?:study\s+)?design\b|\ballocation\b|\bmask(?:ing|ed)\b|\bblind(?:ed|ing)?\b|\brandomi[sz]ed\b|\bstudy type\b/i, q), text: `design ${[s.study_type, s.allocation, s.masking ? `masking ${s.masking}` : null].filter(Boolean).join(', ') || 'not stated'}` },
+    { asked: has(/\b(?:study\s+)?design\b|\ballocation\b|\bmask(?:ing|ed)\b|\bblind(?:ed|ing)?\b|\brandomi[sz]ed\b|\bstudy type\b/i, q), text: `study type and design ${[s.study_type, s.perspective, s.model, s.allocation, s.purpose ? `purpose ${s.purpose}` : null, s.masking ? `masking ${s.masking}` : null].filter(Boolean).join(', ') || 'not stated'}` },
     { asked: has(/\blast\s+update|\bupdated?\b|\bfirst\s+posted\b|\bposted\b/i, q), text: `first posted ${s.first_posted ?? 'not stated'}, last update posted ${s.last_update ?? 'not stated'}` },
     { asked: has(/\bprimary (?:outcome|endpoint)s?\b|\bendpoints?\b|\bresults?\b/i, q), text: `primary outcome ${s.primary_outcomes.length ? `"${clip(s.primary_outcomes[0], 140)}"` : 'not stated'}; results ${s.has_results ? 'posted' : 'not posted'}` },
   ];
