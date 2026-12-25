@@ -48,9 +48,22 @@ async function fetchArticles(ids) {
       title: text(art.ArticleTitle).replace(/\s+/g, ' ').trim(),
       year: String(pd.Year ?? text(pd.MedlineDate).slice(0, 4) ?? ''),
       conclusion: concl || tail,
+      parts,
+      types: [art.PublicationTypeList?.PublicationType ?? []].flat().map(text),
+      journal: text(cit.MedlineJournalInfo?.MedlineTA ?? art.Journal?.Title),
+      authors: [art.AuthorList?.Author ?? []].flat().map((x) => text(x.LastName ?? x.CollectiveName)).filter(Boolean),
+      doi: [art.ELocationID ?? []].flat().filter((x) => x?.['@EIdType'] === 'doi').map(text)[0]?.trim() ?? null,
       abstract: all,
       url: `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`,
     };
+  });
+}
+
+/** Articles matching a complete PubMed query, whatever their type. */
+export async function articlesFor(query, max = 5) {
+  return cached(`pmq|${max}|${query}`, 12 * 3600_000, async () => {
+    const r = await getJson('PubMed', `${EU}/esearch.fcgi?db=pubmed&retmode=json&sort=relevance&retmax=${max}&${TOOL}&term=${encodeURIComponent(query)}`);
+    return fetchArticles(r.esearchresult?.idlist ?? []);
   });
 }
 

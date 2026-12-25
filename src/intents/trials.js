@@ -10,6 +10,7 @@ import { namesNoCondition, registerCounts } from './registercounts.js';
 import { EUCT_QUESTION, euctAnswer } from './euctlookup.js';
 import { asksForEvidence, describeLiterature, literature, summarise, topicOf } from './literature.js';
 import { chat, llmEnabled, llmModel } from '../sources/llm.js';
+import { paperAnswer } from './paperlookup.js';
 import { backgroundAnswer } from './background.js';
 
 const SHOW = 12;
@@ -44,6 +45,9 @@ async function runResearch(input) {
   // the current FIFA ranking changes every few weeks: read from its table, not from article text
   const fifa = await fifaAnswer(question).catch(() => null);
   if (fifa) return fifa;
+  // one paper named by author, PMID or DOI: answered from its own record
+  const paper = await paperAnswer(question, llmEnabled() ? chat : null).catch(() => null);
+  if (paper) return paper;
   const q = parseTrialQuestion(topicOf(question));
   // places or phases but no condition: a question about the registers themselves
   if (q.countries.length && /\b(?:trials?|stud(?:y|ies)|registr\w*|registers?)\b/i.test(question) && namesNoCondition(q.condition)) {
