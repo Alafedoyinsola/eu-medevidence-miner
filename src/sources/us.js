@@ -128,7 +128,19 @@ export async function fdaLabel(name, wanted, { reference = false, prefer = [] } 
     }
     return null;
   });
-  if (!raw) return null;
+  return raw ? shape(raw, wanted) : null;
+}
+
+/** One label by its DailyMed set id, or null. */
+export async function fdaLabelById(setId, wanted) {
+  const raw = await cached(`fdaid|${setId.toLowerCase()}`, 12 * 3600_000, async () => {
+    const res = await getJson('openFDA', `https://api.fda.gov/drug/label.json?search=set_id:%22${encodeURIComponent(setId.toLowerCase())}%22&limit=1`, { allow404: true });
+    return res?.results?.[0] ?? null;
+  });
+  return raw ? shape({ ...raw, _matched_on: 'set_id' }, wanted) : null;
+}
+
+function shape(raw, wanted) {
   const sections = {};
   for (const key of wanted) {
     const f = FDA_SECTIONS[key];

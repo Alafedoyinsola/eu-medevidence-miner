@@ -69,3 +69,19 @@ test('a study answer gives design, update date and limitations when asked', () =
   assert.match(t, /Limitations: this is the sponsor-entered registry record/);
   assert.doesNotMatch(studySentence(study, 'Status of NCT00000001?'), /Limitations/);
 });
+
+import { asksForCohorts, cohortFit, titleQuery, withFigures } from '../src/intents/literature.js';
+test('a question on cohort results goes to published studies, searched by its subjects', () => {
+  const q = 'Looking at published peer-reviewed studies, what are the quantitative results on cohort associations between periodontitis and incident kidney disease? Cite the source.';
+  assert.ok(asksForEvidence(q)); assert.ok(asksForCohorts(q));
+  assert.deepEqual(evidenceTerms(q), ['periodontitis', 'kidney', 'disease']);
+  assert.equal(titleQuery(evidenceTerms(q)), '(periodontitis[ti]) AND (renal[ti] OR kidney[ti] OR CKD[ti])');
+  assert.equal(titleQuery(['zinc']), null);
+  assert.ok(!asksForCohorts('Does zinc shorten the common cold?'));
+});
+
+test('effect sizes are quoted from the abstract, and cohorts are preferred to genetic studies', () => {
+  const a = { title: 'Periodontitis and risk of kidney disease: a cohort study', abstract: 'We followed 900 people. Periodontitis was associated with kidney disease (HR 1.43, 95% CI 1.10-1.85). More work is needed.' };
+  assert.equal(withFigures(a), 'Periodontitis was associated with kidney disease (HR 1.43, 95% CI 1.10-1.85).');
+  assert.ok(cohortFit(a) > cohortFit({ ...a, title: 'Periodontitis and kidney disease: a Mendelian randomization study' }));
+});

@@ -11,6 +11,8 @@ export const TIERS = [
   { kind: 'systematic review or meta-analysis', filter: '(systematic review[pt] OR meta-analysis[pt])' },
   { kind: 'randomised controlled trial', filter: 'randomized controlled trial[pt]' },
 ];
+// for questions on associations: what follows people over time rather than assigning a treatment
+export const COHORT_TIER = { kind: 'cohort or other observational study', filter: '(cohort studies[mh] OR cohort[tiab] OR case-control studies[mh] OR longitudinal[tiab]) NOT (review[pt] OR meta-analysis[pt])' };
 
 const text = (v) => {
   if (v == null) return '';

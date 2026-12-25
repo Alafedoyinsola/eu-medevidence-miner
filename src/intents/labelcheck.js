@@ -3,7 +3,8 @@
 // indications and major warnings"), answered from the current label itself (openFDA drug/label, the
 // SPL documents DailyMed publishes). A route the request states is checked against the label.
 import { clip } from '../http.js';
-import { fdaLabel } from '../sources/us.js';
+import { coverage } from './coverage.js';
+import { fdaLabel, fdaLabelById } from '../sources/us.js';
 
 export const LABEL_REQUEST = /\b(?:fda|u\.?s\.?)\b[^.]{0,40}\blabel(?:l?ed|ing)?\b|\blabel(?:l?ed|ing)?\b[^.]{0,60}\b(?:generic name|route of administration|labeler|effective date|indications?|warnings?)\b/i;
 
@@ -95,4 +96,40 @@ export async function labelCheck(claim, extra = {}) {
     : `The official FDA label for ${label.brand ?? asked} exists and states the following.`;
   const reasoning = `${lead} ${body}`;
   return { claim, verdict, brief: clip(`${verdict}: FDA label, ${label.brand ?? asked}`, 80), answer: `${verdict}. ${reasoning}`, reasoning, sources: [label.url], noRewrite: true };
+}
+
+export const BOXED_CLAIM = /\bblack[- ]?box(?:ed)?\b|\bboxed warnings?\b/i;
+const SET_ID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
+const CARRY = '(?:carr(?:y|ies|ied)|ha(?:s|ve|d)|includes?|contains?|bears?|comes? with|does|do|is|lacks?)';
+
+/** The medicine whose label is asked about, the wording most likely to hold it first. */
+export function boxedSubject(claim) {
+  const t = claim.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  const m = t.match(/\blabel(?:l?ing)?\s+(?:for|of)\s+(?:the\s+)?([A-Za-z][\w -]*?)(?=\s+(?:currently\s+)?(?:carr|has|have|include|contain|bear|come|does|do|is|lack)|[,.;:?]|$)/i)
+    ?? t.match(new RegExp(`^(?:(?:does|do|is|true or false:?)\\s+)?(?:the\\s+)?([A-Za-z][\\w-]*(?: [a-z][\\w-]*)?)(?:['’]s\\b.*?)?\\s+(?:currently |label |labels )*${CARRY}\\b`, 'i'))
+    ?? t.match(/\bboxed? warning (?:for|on)\s+([A-Za-z][\w-]*)/i);
+  return m?.[1].replace(/\b(?:tablets?|capsules?|injections?|label)\b/gi, '').trim() || null;
+}
+
+/** Whether a US label carries a boxed warning, read off that label; null when it cannot be told. */
+export async function boxedCheck(claim) {
+  const id = claim.match(SET_ID)?.[0];
+  const name = boxedSubject(claim);
+  const want = ['boxed_warning'];
+  const label = id ? await fdaLabelById(id, want) : name ? await fdaLabel(name, want, { reference: true }) : null;
+  if (!label) return null;
+  const called = `${label.brand ?? ''} ${label.generic ?? ''}`.toLowerCase();
+  // the id given belongs to another medicine than the one named: not a yes-or-no on this label
+  if (id && name && called.trim() && !name.toLowerCase().split(/\s+/).some((w) => w.length > 3 && called.includes(w))) return null;
+  const text = label.sections.boxed_warning;
+  // what the warning is said to be about has to be in it
+  const about = claim.match(/\b(?:black[- ]?box(?:ed)?|boxed)(?: warnings?)?\s+(?:for|about|of|on|regarding|against|concerning)\s+(.+?)(?=\s+(?:as of|in|since)\b|[.;?]|$)/i)?.[1];
+  if (about && text && !(name && about.toLowerCase().startsWith(name.toLowerCase())) && !coverage(about, text)?.covered) return null;
+  const negated = /\b(?:no|not|never|without|lacks?|doesn.t|don.t|isn.t|hasn.t)\b/i.test(claim);
+  const verdict = Boolean(text) === !negated ? 'True' : 'False';
+  const who = label.brand ?? name ?? 'this medicine';
+  const facts = [label.manufacturer ? `labeler ${label.manufacturer}` : null, label.route ? `route ${label.route.toLowerCase()}` : null, label.set_id ? `set id ${label.set_id}` : null, label.label_effective ? `label effective ${label.label_effective}` : null].filter(Boolean).join('; ');
+  const quote = text ? clip(text.replace(/\[see [^\]]*\]\s*\.?/gi, '').replace(/\(\s*\d+(?:\.\d+)?\s*\)/g, '').replace(/\s+([.,;:])/g, '$1').replace(/\s+/g, ' ').trim(), 420) : null;
+  const reasoning = `${text ? `The current US FDA label for ${who} carries a boxed ("black box") warning. It reads: "${quote}"` : `The current US FDA label for ${who} has no boxed ("black box") warning section.`} (${facts}). Source: the label on DailyMed, read through openFDA.`;
+  return { claim, verdict, brief: clip(`${verdict}: ${who} label ${text ? 'has' : 'has no'} boxed warning`, 80), answer: `${verdict}. ${reasoning}`, reasoning, sources: [label.url], noRewrite: true };
 }

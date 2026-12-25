@@ -165,7 +165,7 @@ async function runResearch(input) {
  */
 export async function researchTrials(input) {
   const t0 = Date.now();
-  const question = clip(input?.question ?? input?.query ?? input?.q ?? '', 300);
+  const question = clip(input?.question ?? input?.query ?? input?.q ?? '', 1000);
   try {
     const out = await runResearch(input);
     console.log(JSON.stringify({ rq: question, brief: out.brief, sources: out.source_count, ms: Date.now() - t0 }));

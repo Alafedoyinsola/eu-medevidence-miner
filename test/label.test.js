@@ -26,3 +26,24 @@ test('a drug name followed by a dash is read', () => {
   assert.deepEqual(subjectsDash('Check the official FDA label for warfarin — verify its route and boxed warning.'), ['warfarin']);
   assert.deepEqual(subjectsDash('Check the FDA label for metformin - confirm the labeler.'), ['metformin']);
 });
+
+import { BOXED_CLAIM, boxedCheck, boxedSubject } from '../src/intents/labelcheck.js';
+test('a boxed warning question is answered from the label with the set id given', async () => {
+  const id = '11111111-2222-3333-4444-555555555555';
+  assert.equal(boxedSubject(`Does the current US FDA prescribing label for clozapine (set_id ${id}, ORAL) carry a black-box warning as of 2026-12-19?`), 'clozapine');
+  assert.equal(boxedSubject('Clozapine carries a boxed warning for neutropenia.'), 'Clozapine');
+  assert.ok(BOXED_CLAIM.test('a black-box warning')); assert.ok(!BOXED_CLAIM.test('a boxed set of warnings'));
+  const real = globalThis.fetch;
+  let boxed = ['WARNING: SEVERE NEUTROPENIA Clozapine can cause severe neutropenia.'];
+  globalThis.fetch = async () => new Response(JSON.stringify({ results: [{ set_id: id, effective_time: '20260101', boxed_warning: boxed, openfda: { brand_name: ['Clozapine'], generic_name: ['CLOZAPINE'], route: ['ORAL'] } }] }));
+  try {
+    const a = await boxedCheck(`Does the label for clozapine (set_id ${id}) carry a black-box warning?`);
+    assert.equal(a.verdict, 'True'); assert.match(a.reasoning, /SEVERE NEUTROPENIA/); assert.match(a.sources[0], new RegExp(id));
+    assert.equal((await boxedCheck(`The label for clozapine (set_id ${id}) does not carry a black-box warning.`)).verdict, 'False');
+    assert.equal(await boxedCheck(`The label for clozapine (set_id ${id}) carries a boxed warning for lactic acidosis.`), null);
+    assert.equal(await boxedCheck(`The label for metformin (set_id ${id}) carries a boxed warning.`), null);
+    boxed = undefined;
+    const id2 = id.replace(/^1/, '2');
+    assert.equal((await boxedCheck(`The label for clozapine (set_id ${id2}) carries a boxed warning.`)).verdict, 'False');
+  } finally { globalThis.fetch = real; }
+});

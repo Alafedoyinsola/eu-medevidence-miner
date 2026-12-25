@@ -2,10 +2,11 @@
 //  - claims about a medicine's EU marketing authorisation, checked against EMA's register of
 //    centrally authorised medicines (status, dates, holder, orphan/conditional/biosimilar flags, indication);
 //  - claims about FDA approval, checked against Drugs@FDA and the FDA label (fdacheck.js);
+//  - whether a US label carries a boxed warning, read off that label (labelcheck.js);
 //  - health-effect claims ("X prevents Y"), judged on PubMed review conclusions (evidence.js);
 //  - claims about a protein's UniProt record (uniprotcheck.js);
 //  - claims comparing dated earthquakes, on the USGS catalogue (quakecheck.js);
-//  - claims that a national figure rose or fell, on World Bank data (statcheck.js);
+//  - claims that a national figure rose, fell or had a stated value, on World Bank data (statcheck.js);
 //  - any other claim, judged on Wikipedia's misconception lists and articles (general.js);
 //  - a claim none of these settles, read by a language model over the fetched evidence, when one is
 //    configured (llmverdict.js).
@@ -14,7 +15,7 @@ import { clip, InputError } from '../http.js';
 import { emaTable, findMedicines, medicineVocabulary, norm } from '../sources/ema.js';
 import { evidenceCheck, parseEffectClaim } from './evidence.js';
 import { FDA_CLAIM, fdaCheck } from './fdacheck.js';
-import { LABEL_REQUEST, labelCheck } from './labelcheck.js';
+import { BOXED_CLAIM, boxedCheck, LABEL_REQUEST, labelCheck } from './labelcheck.js';
 import { PUBCHEM_REQUEST, pubchemCheck } from './pubchemcheck.js';
 import { UNIPROT_REQUEST, uniprotCheck } from './uniprotcheck.js';
 import { QUAKE_CLAIM, quakeCheck } from './quakecheck.js';
@@ -114,6 +115,11 @@ async function rulesCheck(input) {
     const t = await fifaRankings(fifa.sex).catch(() => null);
     if (t && (!fifa.year || fifa.year === t.year)) return unverified(describeRanking(t, claim), [t.official, t.page]);
   }
+  // 'does the label for X carry a boxed warning': read off the label, by its set id when one is given
+  if (BOXED_CLAIM.test(claim) && !euWords) {
+    const b = await boxedCheck(claim).catch(() => null);
+    if (b) return b;
+  }
   // 'verify the FDA label for X': answered from the label itself
   if (LABEL_REQUEST.test(claim) && !euWords) {
     const l = await labelCheck(claim, extraFields(input));
@@ -205,10 +211,11 @@ async function rulesCheck(input) {
   const okCount = results.filter((r) => r.ok).length;
   let verdict;
   if (okCount === results.length) verdict = results.some((r) => r.key === 'indication' && r.partialOnly) ? 'Mostly True' : 'True';
-  else if (okCount === 0) verdict = results.some((r) => r.partialOnly) ? 'Mostly False' : 'False';
-  else verdict = 'Mixed';
+  else if (okCount === 0) verdict = results.every((r) => r.partialOnly) ? 'Mostly False' : 'False';
+  // all that fails is how the indication is worded, and that is close
+  else verdict = results.every((r) => r.ok || r.partialOnly) ? 'Mostly True' : 'Mixed';
 
-  const lines = results.map((r) => `${r.ok ? 'Holds' : 'Does not hold'}: ${r.key}${r.key === 'indication' ? ` ("${ind.phrase}")` : ''} - ${r.detail}.`);
+  const lines = results.map((r) => `${r.ok ? 'Holds' : r.partialOnly ? 'Holds in part' : 'Does not hold'}: ${r.key}${r.key === 'indication' ? ` ("${ind.phrase}")` : ''} - ${r.detail}.`);
   const reasoning = `Checked against EMA's register of centrally authorised medicines (data as of ${timestamp ?? 'today'}), matching "${name}" by ${by}. ${lines.join(' ')}${by === 'substance' && matches.length > 1 ? ` ${matches.length} EU products contain this substance; the claim holds if any of them matches.` : ''} Nationally authorised products are not covered.`;
   return { claim, verdict, brief: clip(`${verdict}: ${name}, EMA register`, 80), answer: `${verdict}. ${reasoning}`, reasoning, sources, medicine: name, checks: results };
 }
@@ -235,11 +242,11 @@ export async function factCheck(input) {
     ? Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, /key|token|secret|auth|pass|sig/i.test(k) ? '[hidden]' : v]))
     : undefined;
   const out = await decide(input).catch((err) => {
-    console.log(JSON.stringify({ fc: clip(input?.claim ?? input?.query ?? '', 300), extra, error: err.message, ms: Date.now() - t0 }));
+    console.log(JSON.stringify({ fc: clip(input?.claim ?? input?.query ?? '', 1000), extra, error: err.message, ms: Date.now() - t0 }));
     throw err;
   });
   // one line per claim in the host's private log: what was asked, what was answered, by which path
-  console.log(JSON.stringify({ fc: clip(out.result.claim, 300), verdict: out.result.verdict, by: out.by, extra, ms: Date.now() - t0 }));
+  console.log(JSON.stringify({ fc: clip(out.result.claim, 1000), verdict: out.result.verdict, by: out.by, extra, ms: Date.now() - t0 }));
   return out.result;
 }
 
