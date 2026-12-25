@@ -78,7 +78,7 @@ const FILLER = new RegExp(
     'registered', 'clinical', 'trials?', 'studies', 'study', 'interventional', 'randomi[sz]ed', 'controlled',
     'compare', 'comparing', 'their', 'study status', 'status', 'inclusion criteria', 'criteria', 'planned outcomes?',
     'outcomes?', 'endpoints?', 'currently', 'actively', 'now', 'recruiting', 'not yet recruiting', 'ongoing', 'active', 'completed', 'ended',
-    'please', 'the', 'a', 'an', 'all', 'and', 'or', 'with sites', 'sites', 'countries', 'country', 'registries',
+    '(?:using|use|uses|with) (?:it|them|this)', 'please', 'the', 'a', 'an', 'all', 'and', 'or', 'with sites', 'sites', 'countries', 'country', 'registries',
     'are', 'is', 'were', 'was', 'being', 'ctis', 'isrctn', 'eudract', 'register', 'eu', 'europe', 'european union', 'eea', 'patients', 'adults', 'people',
   ].join('|') + ')\\b',
   'gi',

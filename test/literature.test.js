@@ -85,3 +85,11 @@ test('effect sizes are quoted from the abstract, and cohorts are preferred to ge
   assert.equal(withFigures(a), 'Periodontitis was associated with kidney disease (HR 1.43, 95% CI 1.10-1.85).');
   assert.ok(cohortFit(a) > cohortFit({ ...a, title: 'Periodontitis and kidney disease: a Mendelian randomization study' }));
 });
+
+test('health questions are told apart, and outside health only papers on the subject itself are kept', async () => {
+  const { healthQuestion, onSubject } = await import('../src/intents/literature.js');
+  for (const q of ['Do statins reduce mortality?', 'What are the treatment guidelines for type 2 diabetes?', 'Is adalimumab better than etanercept?', 'Does fasting improve insulin sensitivity?', 'Treatments for psoriasis or arthritis']) assert.ok(healthQuestion(q), q);
+  for (const q of ['Assess the effectiveness of congestion pricing in reducing urban traffic.', 'Explain the causes of the Great Depression.', 'How does the EU AI Act classify high-risk systems?', 'What are the main causes of coral bleaching?']) assert.ok(!healthQuestion(q), q);
+  const a = (title) => ({ title });
+  assert.deepEqual(onSubject('Assess the effectiveness of congestion pricing in reducing urban traffic.', [a('Effectiveness of decongestants: a review of nasal congestion'), a('Congestion pricing and urban traffic in London')]).map((x) => x.title), ['Congestion pricing and urban traffic in London']);
+});

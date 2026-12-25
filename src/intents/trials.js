@@ -8,7 +8,7 @@ import { NCT_QUESTION, nctAnswer } from './nctlookup.js';
 import { fifaAnswer } from './fifaranking.js';
 import { namesNoCondition, registerCounts } from './registercounts.js';
 import { EUCT_QUESTION, euctAnswer } from './euctlookup.js';
-import { asksForEvidence, describeLiterature, literature, summarise, topicOf } from './literature.js';
+import { asksForEvidence, describeLiterature, healthQuestion, literature, onSubject, summarise, topicOf } from './literature.js';
 import { chat, llmEnabled, llmModel } from '../sources/llm.js';
 import { paperAnswer } from './paperlookup.js';
 import { backgroundAnswer } from './background.js';
@@ -56,9 +56,16 @@ async function runResearch(input) {
   }
   const wantsEvidence = asksForEvidence(question);
   let noPubMed = false;
+  const health = healthQuestion(question);
+  // "studies", "phase" and "register" are everyday words outside health
+  const trialQuestion = q.phases.length > 0 || /\b(?:trials?|recruit\w*|enrol\w*|ctis|eudract|isrctn|clinicaltrials)\b/i.test(question) || (health && /\b(?:stud(?:y|ies)|registr\w*|sponsor\w*|phase)\b/i.test(question));
+  // guidelines, comparisons and explanations need more than the conclusions of a few trials
+  const overview = health && !trialQuestion && llmEnabled() && /\b(?:guidelines?|overview|explain|describe|compare|comparison|mechanisms?|how (?:do|does|is|are))\b|^\s*what (?:is|are)\b/i.test(question) && !/\b(?:evidence|efficacy|meta-?analys\w*|systematic|cochrane|pmids?)\b/i.test(question);
   const litP = wantsEvidence
     ? literature(question).then(async (lit) => {
-      if (lit && llmEnabled()) lit.summary = await summarise(question, lit, chat).catch(() => null);
+      // outside health PubMed matches on loose words: only papers on the subject itself are kept
+      if (lit && !health) { lit.articles = onSubject(question, lit.articles); if (!lit.articles.length) return null; }
+      if (lit && health && !overview && llmEnabled()) lit.summary = await summarise(question, lit, chat).catch(() => null);
       return lit;
     }).catch(() => { noPubMed = true; return null; })
     : null;
@@ -78,7 +85,10 @@ async function runResearch(input) {
   if (isrctn.status === 'rejected') failed.push(`ISRCTN (${isrctn.reason.message})`);
   // ISRCTN down: ClinicalTrials.gov also lists UK and Swiss sites, so it stands in and is named as such
   const nation = question.match(/\b(?:Scotland|Wales|Northern Ireland|England)\b/i)?.[0];
-  const g = isrctn.status === 'rejected' && q.countries.length
+  // no place asked and none found in Europe: the largest register is worldwide
+  const world = trialQuestion && !q.countries.length && !(ctis.value?.trials.length) && !(isrctn.value?.trials.length)
+    ? await ctgovTrials({ term: q.condition, anywhere: true, phases: q.phases, status: q.status }).catch(() => null) : null;
+  const g = world?.total ? world : isrctn.status === 'rejected' && q.countries.length
     ? await ctgovTrials({ term: q.condition, places: (nonEu.length ? nonEu : euCountries.filter((x) => x !== '*EU')).map((x) => (x === 'United Kingdom' && nation) || x), phases: q.phases, status: q.status }).catch(() => null)
     : null;
   const lit = litP ? await litP : null;
@@ -95,21 +105,22 @@ async function runResearch(input) {
   const registersRead = [c && 'EU CTIS', i && 'ISRCTN'].filter(Boolean);
 
   // not a trials or evidence question and the registers have nothing: answer it from Wikipedia
-  const trialQuestion = q.phases.length || /\b(?:trials?|stud(?:y|ies)|registr\w*|recruit\w*|enrol\w*|sponsor\w*|phase|ctis|eudract|isrctn|clinicaltrials)\b/i.test(question);
   // ("improve" or "reduce" alone does not make a question medical: PubMed had nothing on it either)
-  if (!trialQuestion && !L && !(c?.trials.length) && !(i?.trials.length)) {
+  const inRegisters = Boolean(c?.trials.length || i?.trials.length);
+  const pubmed = (lit?.articles ?? []).slice(0, 4).map((a) => ({ title: `PubMed ${a.year}: ${a.title}`, url: a.url, text: clip(a.abstract || a.conclusion, 1800), paper: true }));
+  if (!trialQuestion && (overview || (!inRegisters && (!L || !health)))) {
     const unread = [];
-    const bg = await backgroundAnswer(question, unread).catch(() => null);
-    if (bg) {
+    const bg = await backgroundAnswer(question, unread, pubmed).catch(() => null);
+    if (bg && (bg.modelWritten || !overview || (!L && !inRegisters))) {
       if (noPubMed) bg.text += ' PubMed could not be read just now, so published trials and reviews are not covered.';
       const brief = clip(`${bg.papers ? 'papers+' : ''}wiki${bg.modelWritten ? '+ans' : ''} ${bg.sources.length}: ${question}`, 80);
       return {
-        answer: bg.papers ? bg.text : `${bg.text} ${wantsEvidence && registersRead.length ? `No clinical trial matching this question is registered in ${registersRead.join(' or ')} as of ${today}.` : ''}`.trim(),
+        answer: bg.papers ? bg.text : `${bg.text} ${health && wantsEvidence && registersRead.length ? `No clinical trial matching this question is registered in ${registersRead.join(' or ')} as of ${today}.` : ''}`.trim(),
         brief, source_count: bg.sources.length, sources: bg.sources, parsed: q, as_of: today, ctis: null, isrctn: null,
       };
     }
     // a technical request with nothing found: say so, rather than report an empty trials register
-    if (/\b(?:research synthesis|literature|algorithms?|protocols?|benchmarks?|software|blockchain|network|engineering)\b/i.test(question)) {
+    if (!L && !inRegisters && /\b(?:research synthesis|literature|algorithms?|protocols?|benchmarks?|software|blockchain|network|engineering)\b/i.test(question)) {
       return { answer: `No source this service read (${['Wikipedia', 'arXiv', 'OpenAlex'].filter((x) => !unread.includes(x)).concat(registersRead).join(', ')}) returned anything on "${clip(question, 200)}" as of ${today}, so no finding is reported.${unread.length ? ` ${unread.join(' and ')} could not be read just now, so papers there may have been missed: ask again shortly.` : ''} That is a limit of this search, not evidence that nothing is published.`, brief: clip(`No source found: ${question}`, 80), source_count: 0, sources: [], parsed: q, as_of: today, ctis: null, isrctn: null };
     }
   }
@@ -117,6 +128,10 @@ async function runResearch(input) {
   const where = q.countries.length ? q.countries.map((x) => (x === '*EU' ? 'the EU/EEA' : x)).join(', ') : 'any country';
   const scope = `"${q.condition}", ${phaseLabel(q.phases)}${q.status ? `, ${q.status}` : ''}, sites in ${where}`;
   const parts = [];
+  // "What is X and which trials use it?": the first half is answered too
+  const first = trialQuestion && !lit?.summary && /^\s*(?:what (?:is|are)|explain|describe|how do(?:es)?)\b.*\b(?:and|,)\s.*\btrials?\b/i.test(question)
+    ? await backgroundAnswer(question.replace(/\s*(?:,|\band\b)\s+(?:which|what|are|is|how many|list|find)\b[^?]*\btrials?\b.*$/i, '?'), [], pubmed).catch(() => null) : null;
+  if (first) parts.push(first.text);
   if (lit?.summary) parts.push(`Answer: ${lit.summary} (Summary written by a language model, ${llmModel()}, from the abstracts cited below.)`);
   if (L && wantsEvidence) parts.push(L.text);
   // an evidence question the registers have nothing for: one line, not an empty register report
@@ -133,14 +148,14 @@ async function runResearch(input) {
   } else parts.push('ISRCTN could not be read just now.');
   if (g && !noTrials) {
     const at = nonEu.length ? nonEu.map((x) => (x === 'United Kingdom' && nation) || x).join(' or ') : 'the countries asked about';
-    parts.push(`ClinicalTrials.gov, read in its place: ${g.total} trial${g.total === 1 ? '' : 's'} with a site in ${at}.${g.trials.length ? ` Most recently updated: ${g.trials.slice(0, 5).map(line).join('; ')}.` : ''}`);
+    parts.push(world?.total ? `ClinicalTrials.gov (worldwide): ${g.total} trial${g.total === 1 ? '' : 's'} matching "${q.condition}". Most recently updated: ${g.trials.slice(0, 5).map(line).join('; ')}.` : `ClinicalTrials.gov, read in its place: ${g.total} trial${g.total === 1 ? '' : 's'} with a site in ${at}.${g.trials.length ? ` Most recently updated: ${g.trials.slice(0, 5).map(line).join('; ')}.` : ''}`);
   }
   if (nonEu.length && askCtis === false) parts.push(`${nonEu.join(' and ')} ${nonEu.length > 1 ? 'are' : 'is'} not in CTIS, so ${nonEu.length > 1 ? 'their' : 'its'} trials ${g ? 'would normally ' : ''}come from ISRCTN.`);
   else if (nonEu.length) parts.push(`The UK and Switzerland are not in CTIS; their trials here ${g ? 'would normally ' : ''}come from ISRCTN.`);
   if (L && !wantsEvidence) parts.push(`The registers hold no matching trial; ${L.text}`);
-  if (!noTrials) parts.push(`Not covered: trials registered only on ${g ? 'ISRCTN' : 'ClinicalTrials.gov'}, or in the legacy EudraCT register and never transitioned to CTIS. A registered status is not a guarantee that a given site is enrolling.`);
+  if (!noTrials) parts.push(`Not covered: trials registered only on ${world?.total ? 'national registers elsewhere' : g ? 'ISRCTN' : 'ClinicalTrials.gov'}, or in the legacy EudraCT register and never transitioned to CTIS. A registered status is not a guarantee that a given site is enrolling.`);
 
-  const sources = L ? [...L.sources] : [];
+  const sources = [...new Set([...(first?.sources ?? []), ...(L ? L.sources : [])])];
   if (c) sources.push('https://euclinicaltrials.eu/ctis-public/search', ...c.trials.slice(0, SHOW).map((t) => t.url));
   if (i) sources.push('https://www.isrctn.com/', ...i.trials.slice(0, SHOW).map((t) => t.url));
 

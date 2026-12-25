@@ -3,9 +3,10 @@ import { cached, getJson } from '../http.js';
 
 const said = (s) => { const t = String(s ?? 'UNKNOWN').toLowerCase().replace(/_/g, ' '); return t[0].toUpperCase() + t.slice(1); };
 
+/** `anywhere` also matches a treatment or method, not only the condition. */
 /** { total, trials } newest update first; `total` counts every match, `trials` holds the first 10. */
-export async function ctgovTrials({ term, places = [], phases = [], status = null }) {
-  const q = new URLSearchParams({ 'query.cond': term, countTotal: 'true', pageSize: '10', sort: 'LastUpdatePostDate:desc', fields: 'NCTId,BriefTitle,OverallStatus,Phase,LeadSponsorName,EnrollmentCount' });
+export async function ctgovTrials({ term, places = [], phases = [], status = null, anywhere = false }) {
+  const q = new URLSearchParams({ [anywhere ? 'query.term' : 'query.cond']: term, countTotal: 'true', pageSize: '10', sort: 'LastUpdatePostDate:desc', fields: 'NCTId,BriefTitle,OverallStatus,Phase,LeadSponsorName,EnrollmentCount' });
   if (places.length) q.set('query.locn', places.map((p) => `"${p}"`).join(' OR '));
   if (phases.length) q.set('filter.advanced', phases.map((p) => `AREA[Phase]PHASE${p}`).join(' OR '));
   if (/^recruiting/i.test(status ?? '')) q.set('filter.overallStatus', 'RECRUITING');

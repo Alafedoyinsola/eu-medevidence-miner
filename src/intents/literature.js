@@ -52,6 +52,21 @@ export const asksForEvidence = (q) =>
 /** Is the question about an association seen in people followed over time, not a treatment's effect? */
 export const asksForCohorts = (q) => /\b(?:cohorts?|case-control|observational|longitudinal|associat\w+|risk factors?|incident|hazard ratios?|epidemiolog\w+)\b/i.test(q);
 
+// words that place a question in health, so that PubMed and the trial registers are the place to look
+const HEALTH = /\b(?:health\w*|medic\w*|clinic\w*|patients?|diseases?|disorders?|syndromes?|symptoms?|infect\w*|virus\w*|bacteri\w*|antibiotic\w*|vaccin\w*|immun\w*|cancers?|tumou?rs?|carcinoma|lymphoma|melanoma|leuk\w*|diabet\w*|insulin|obes\w*|weight loss|diet\w*|nutrition\w*|fasting|vitamins?|supplement\w*|probiotic\w*|drugs?|dos(?:e|es|age)|placebo|therap\w*|surg\w*|hospital\w*|nurs(?:e|es|ing)|doctors?|physician\w*|mortality|surviv\w*|pregnan\w*|infants?|births?|heart|cardi\w*|coronary|strokes?|blood|hypertension|cholesterol|statins?|kidney|renal|liver|hepat\w*|lungs?|pulmonary|respiratory|asthma|copd|brain|neuro\w*|cognit\w*|dementia|alzheimer\w*|parkinson\w*|epilep\w*|depress(?:ion|ive)|anxiety|psych\w*|schizo\w*|autis\w*|adhd|sleep|insomnia|pain|migraine\w*|bones?|fractures?|skin|eczema|allerg\w*|gut|bowel|crohn\w*|coeliac|celiac|hiv|aids|covid\w*|sars\w*|influenza|flu|malaria|tubercul\w*|sepsis|sickle|gene therapy|genetic disease|stem cells?|smok\w*|alcohol\w*|opioid\w*|exercise|aspirin|metformin|ibuprofen|paracetamol|\w{3,}(?:itis|osis|aemia|emia|pathy|ectomy|mab|tinib|gliptin|gliflozin|glutide|statin|parib))\b/i;
+const NOT_HEALTH = /\b(?:economic|economy|financial|great)\s+depression\b|\bcomputer virus\w*|\b(?:hypnosis of|osmosis|diagnosis of (?:faults?|machines?))\b/i;
+export const healthQuestion = (q) => HEALTH.test(String(q).replace(NOT_HEALTH, ' '));
+
+// what a question asks to be done with its subject, not the subject
+const TASK_WORDS = /^(?:assess|evaluate|explain|describe|discuss|compare|comparing|classify|classified|measure\w*|scientists?|researchers?|experts?|main|major|key|current|recent|latest|consequences?|impacts?|effectiveness|reasons?|factors?|overview|summari[sz]e|review|say|does|using|used|urban|high|low|new)$/;
+/** The articles whose title names the question's own subject; loose matches on "effectiveness" or "causes" do not count. */
+export function onSubject(question, articles) {
+  const ws = [...new Set(evidenceTerms(question).filter((w) => !TASK_WORDS.test(w)))];
+  if (!ws.length) return [];
+  const need = Math.min(ws.length, Math.max(2, Math.ceil(ws.length * 0.6)));
+  return articles.filter((a) => { const t = a.title.toLowerCase(); return ws.filter((w) => w.split(' ').every((x) => t.includes(stemOf(x)))).length >= need; });
+}
+
 const stemOf = (w) => w.toLowerCase().slice(0, Math.max(4, Math.min(w.length, 7)));
 
 // a group of diseases the papers name one by one

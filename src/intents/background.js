@@ -43,11 +43,13 @@ const REQUEST = /^\s*(?:please\s+)?(?:(?:can|could)\s+you\s+)?(?:provide|give(?:
 export const subjectOf = (q) => { const s = q.replace(REQUEST, ''); return s.trim().length > 3 ? s : q; };
 
 /** The question's key words, for a Wikipedia search. */
-export const keyWords = (q) => subjectOf(q).replace(/^\s*(?:please\s+)?(?:analy[sz]e|assess|evaluate|examine|explain|describe|discuss|investigate|explore|outline)\s+/i, '').replace(/\s*\([A-Z][A-Z\d-]+\)/g, '').replace(/[?!.]+$/, '').split(/\s+/).filter((w) => !QWORDS.has(w.toLowerCase())).join(' ');
+export const keyWords = (q) => subjectOf(q).replace(/^\s*(?:please\s+)?(?:compare|analy[sz]e|assess|evaluate|examine|explain|describe|discuss|investigate|explore|outline)\s+/i, '').replace(/\s*\([A-Z][A-Z\d-]+\)/g, '').replace(/[?!.]+$/, '').split(/\s+/).filter((w) => !QWORDS.has(w.toLowerCase())).join(' ');
 
 /** Technical names (zkEVM, BERT, GPT-4): words with a capital after the first letter. */
 export const technicalNames = (q) => [...new Set((subjectOf(q).match(/[\p{L}\p{N}][\p{L}\p{N}-]*/gu) ?? []).filter((w) => w.length > 2 && /\p{L}.*\p{Lu}/u.test(w) && /^[\p{L}\p{N}-]+$/u.test(w)))].slice(0, 3);
 const RESEARCHY = /\b(?:research|papers?|literature|state[- ]of[- ]the[- ]art|benchmarks?|algorithms?|preprints?|arxiv|synthesis)\b/i;
+// explaining, comparing or tracing causes: papers add to what an encyclopedia article says
+const EXPLAINS = /\b(?:causes?|consequences?|impacts?|effects?|compar\w+|versus|vs|how (?:do|does|is|are)|why|explain|mechanisms?|measure\w*)\b/i;
 const low = (s) => s.toLowerCase();
 
 // the word itself or a near form of it ("pruning", "pruned"), never a piece of another ("rent" in "current")
@@ -55,6 +57,8 @@ const wordRe = (w) => new RegExp(`(?<![\\p{L}\\p{N}])${(w.length > 6 ? low(w).re
 const has = (p, w) => wordRe(w).test(`${p.title} ${p.abstract}`);
 // say little about what a paper is on
 const VAGUE = /^(?:models?|systems?|approach(?:es)?|frameworks?|techniques?|strateg(?:y|ies)|mechanisms?|based|using|analysis|study|studies|design|performance|applications?|challenges?|solutions?|impacts?|effects?|different|their)$/;
+// what is asked of a subject, or where: a paper sharing only these is about something else
+const ASIDE = /^(?:main|major|causes?|consequences?|effectiveness|reduc\w+|improv\w+|scientists?|researchers?|measure\w*|classif\w+|explain|compar\w+|european|union|united|states|kingdom|countries|world|global|does|really|important)$/;
 const asPassage = (p) => ({ title: `${p.via ?? 'arXiv'} ${p.year}: ${p.title}`, url: p.url, text: clip(p.abstract, 1800), paper: true });
 
 /**
@@ -82,13 +86,20 @@ export function pickPapers(found, ws) {
  */
 async function papersFor(question, unread) {
   const assess = wantsAssessment(question);
-  if (!RESEARCHY.test(question) && !assess) return [];
-  const key = [...new Set(low(keyWords(question)).match(/[\p{L}\p{N}-]{4,}/gu) ?? [])].filter((w) => !VAGUE.test(w));
+  const explains = !RESEARCHY.test(question) && !assess;
+  if (explains && !EXPLAINS.test(question)) return [];
+  const key = [...new Set(low(keyWords(question)).match(/[\p{L}\p{N}-]{4,}/gu) ?? [])].filter((w) => !VAGUE.test(w) && !ASIDE.test(w));
   const preprints = () => (!RESEARCHY.test(question) ? [] : arxivFor(question).catch((err) => { console.error(`arXiv failed: ${err.message}`); unread.push('arXiv'); return []; }));
   // a synthesis covers a field: adopted standards and journal papers as well as preprints
   if (wantsSynthesis(question)) {
     const [pre, pub, std] = await Promise.all([preprints(), publishedFor(key, unread), standardsFor(question, key)]);
     return interleave(interleave(pub, pre).slice(0, std.length ? 5 : 7).concat(std), []);
+  }
+  if (explains) return (await publishedFor(key, [])).slice(0, 3);
+  // no technical name: a subject outside computing and physics, where journals say more than arXiv
+  if (!technicalNames(question).length && !assess) {
+    const [pre, pub] = await Promise.all([preprints(), publishedFor(key, unread)]);
+    return interleave(pub, pre).slice(0, 5);
   }
   const found = await preprints();
   return found.length ? found : publishedFor(key, unread);
@@ -143,23 +154,25 @@ async function arxivFor(question) {
     .map(({ p }) => asPassage(p));
 }
 
-async function passages(question, unread) {
+async function passages(question, unread, given = []) {
   const names = technicalNames(question);
-  const [papers, wiki] = await Promise.all([
+  const [found, wiki] = await Promise.all([
     papersFor(question, unread).catch(() => []),
     wikipediaEvidence(question, { query: keyWords(question) }).catch((err) => { console.error(`Wikipedia failed: ${err.message}`); unread.push('Wikipedia'); return []; }),
   ]);
+  const papers = given.length ? interleave(given, found).slice(0, 5) : found;
   // with papers in hand, an article that never mentions the technical name is about something else
   const kept = papers.length && names.length ? wiki.filter((e) => names.some((n) => low(`${e.title} ${e.text}`).includes(low(n)))) : wiki;
   // an evaluation needs both: what the thing is (articles) and what studies found about it (papers)
   if (wantsAssessment(question)) return [...kept.slice(0, 3), ...papers.slice(0, 4)];
   if (wantsSynthesis(question) && papers.length >= 3) return [...papers, ...kept.slice(0, 1)];
-  return [...papers, ...kept].slice(0, 6);
+  if (!RESEARCHY.test(question) && !given.length) return [...kept.slice(0, 4), ...papers].slice(0, 7);
+  return [...papers, ...kept].slice(0, 7);
 }
 
 /** { text, sources } for the question, or null when neither source has anything on it. */
-export async function backgroundAnswer(question, unread = []) {
-  const ev = await passages(question, unread);
+export async function backgroundAnswer(question, unread = [], given = []) {
+  const ev = await passages(question, unread, given);
   if (!ev.length) return null;
   const docs = ev.map((e, k) => `[${k + 1}] ${e.title}\n${e.text}`).join('\n\n');
   let answer = null;
