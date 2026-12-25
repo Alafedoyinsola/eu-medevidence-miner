@@ -1,9 +1,10 @@
 // RESEARCH_QUERY_GENERAL: registered trials for a condition or product, by EU/UK country, phase, status.
 import { clip, InputError } from '../http.js';
 import { COUNTRIES, NON_CTIS, parseTrialQuestion } from '../parse.js';
+import { guidelinesFor } from '../sources/pubmed.js';
 import { ctisTrials } from '../sources/ctis.js';
 import { isrctnTrials } from '../sources/isrctn.js';
-import { ctgovTrials } from '../sources/ctgovsearch.js';
+import { ctgovTrials, worldTrials } from '../sources/ctgovsearch.js';
 import { NCT_QUESTION, nctAnswer } from './nctlookup.js';
 import { fifaAnswer } from './fifaranking.js';
 import { namesNoCondition, registerCounts } from './registercounts.js';
@@ -87,7 +88,7 @@ async function runResearch(input) {
   const nation = question.match(/\b(?:Scotland|Wales|Northern Ireland|England)\b/i)?.[0];
   // no place asked and none found in Europe: the largest register is worldwide
   const world = trialQuestion && !q.countries.length && !(ctis.value?.trials.length) && !(isrctn.value?.trials.length)
-    ? await ctgovTrials({ term: q.condition, anywhere: true, phases: q.phases, status: q.status }).catch(() => null) : null;
+    ? await worldTrials({ term: q.condition, phases: q.phases, status: q.status }).catch(() => null) : null;
   const g = world?.total ? world : isrctn.status === 'rejected' && q.countries.length
     ? await ctgovTrials({ term: q.condition, places: (nonEu.length ? nonEu : euCountries.filter((x) => x !== '*EU')).map((x) => (x === 'United Kingdom' && nation) || x), phases: q.phases, status: q.status }).catch(() => null)
     : null;
@@ -107,7 +108,9 @@ async function runResearch(input) {
   // not a trials or evidence question and the registers have nothing: answer it from Wikipedia
   // ("improve" or "reduce" alone does not make a question medical: PubMed had nothing on it either)
   const inRegisters = Boolean(c?.trials.length || i?.trials.length);
-  const pubmed = (lit?.articles ?? []).slice(0, 4).map((a) => ({ title: `PubMed ${a.year}: ${a.title}`, url: a.url, text: clip(a.abstract || a.conclusion, 1800), paper: true }));
+  // asked for guidelines: the guidelines themselves are read ahead of trials and reviews
+  const guides = overview && /\bguidelines?\b|\brecommend/i.test(question) ? await guidelinesFor(q.condition, question).catch(() => []) : [];
+  const pubmed = [...guides, ...(lit?.articles ?? [])].slice(0, guides.length ? 5 : 4).map((a) => ({ title: `PubMed ${a.year}: ${a.title}`, url: a.url, text: clip(a.abstract || a.conclusion, 1800), paper: true }));
   if (!trialQuestion && (overview || (!inRegisters && (!L || !health)))) {
     const unread = [];
     const bg = await backgroundAnswer(question, unread, pubmed).catch(() => null);
@@ -148,7 +151,7 @@ async function runResearch(input) {
   } else parts.push('ISRCTN could not be read just now.');
   if (g && !noTrials) {
     const at = nonEu.length ? nonEu.map((x) => (x === 'United Kingdom' && nation) || x).join(' or ') : 'the countries asked about';
-    parts.push(world?.total ? `ClinicalTrials.gov (worldwide): ${g.total} trial${g.total === 1 ? '' : 's'} matching "${q.condition}". Most recently updated: ${g.trials.slice(0, 5).map(line).join('; ')}.` : `ClinicalTrials.gov, read in its place: ${g.total} trial${g.total === 1 ? '' : 's'} with a site in ${at}.${g.trials.length ? ` Most recently updated: ${g.trials.slice(0, 5).map(line).join('; ')}.` : ''}`);
+    parts.push(world?.total ? `ClinicalTrials.gov (worldwide): ${g.total} trial${g.total === 1 ? '' : 's'} matching "${world.matched}". Most recently updated: ${g.trials.slice(0, 5).map(line).join('; ')}.` : `ClinicalTrials.gov, read in its place: ${g.total} trial${g.total === 1 ? '' : 's'} with a site in ${at}.${g.trials.length ? ` Most recently updated: ${g.trials.slice(0, 5).map(line).join('; ')}.` : ''}`);
   }
   if (nonEu.length && askCtis === false) parts.push(`${nonEu.join(' and ')} ${nonEu.length > 1 ? 'are' : 'is'} not in CTIS, so ${nonEu.length > 1 ? 'their' : 'its'} trials ${g ? 'would normally ' : ''}come from ISRCTN.`);
   else if (nonEu.length) parts.push(`The UK and Switzerland are not in CTIS; their trials here ${g ? 'would normally ' : ''}come from ISRCTN.`);

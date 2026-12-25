@@ -67,6 +67,18 @@ export async function articlesFor(query, max = 5) {
   });
 }
 
+/** Clinical guidelines and standards of care on a condition from the past five years, the broad ones first. */
+const NICHE = /\b(?:child\w*|pa?ediatric\w*|adolescen\w*|neonat\w*|pregnan\w*|gestational|peri-?operative|pulmonary|portal|portopulmonary|transplant\w*|echocardiogra\w*|critical|rhinitis|imaging|dental|surgery|screening)\b/gi;
+export async function guidelinesFor(condition, question = '', max = 4, now = new Date().getFullYear()) {
+  const c = condition.replace(/["()[\]]/g, ' ').trim();
+  const found = await articlesFor(`"${c}"[ti:~2] AND (practice guideline[pt] OR guideline[pt] OR "standards of care"[ti] OR "consensus report"[ti] OR "guidelines"[ti]) AND ${now - 5}:3000[dp] AND hasabstract`, 20);
+  const asked = `${condition} ${question}`.toLowerCase();
+  // a special case the question did not name (children, pregnancy, surgery) comes last
+  const value = (a) => (a.types.some((t) => /guideline/i.test(t)) ? 1 : 0) - (a.title.match(NICHE) ?? []).filter((w) => !asked.includes(w.toLowerCase())).length * 3;
+  return found.filter((a) => a.abstract.length > 200 && !/\b(?:adherence|protocol|survey|comparison of|quality of)\b/i.test(a.title))
+    .map((a, i) => ({ a, v: value(a) - i / 20 })).sort((x, y) => y.v - x.v).map((x) => x.a).slice(0, max);
+}
+
 /** Articles of one evidence tier (see TIERS) for `query`, and how many PubMed holds in total. */
 export async function findArticles(query, tier, max = 8) {
   return cached(`pm|${tier.filter}|${query}`, 12 * 3600_000, async () => {

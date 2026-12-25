@@ -93,3 +93,17 @@ test('health questions are told apart, and outside health only papers on the sub
   const a = (title) => ({ title });
   assert.deepEqual(onSubject('Assess the effectiveness of congestion pricing in reducing urban traffic.', [a('Effectiveness of decongestants: a review of nasal congestion'), a('Congestion pricing and urban traffic in London')]).map((x) => x.title), ['Congestion pricing and urban traffic in London']);
 });
+
+test('a worldwide trial search leads with the exact phrase, then its last two words', async () => {
+  const { worldTrials } = await import('../src/sources/ctgovsearch.js');
+  const real = globalThis.fetch;
+  globalThis.fetch = async (u) => {
+    const term = new URL(u).searchParams.get('query.term');
+    return new Response(JSON.stringify({ totalCount: term === '"wing folding"' ? 12 : term.startsWith('"') ? 0 : 900, studies: [] }), { headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const r = await worldTrials({ term: 'beetle wing folding' });
+    assert.deepEqual([r.matched, r.total], ['wing folding', 12]);
+    assert.deepEqual([(await worldTrials({ term: 'beetle leg folds' })).total], [900]);
+  } finally { globalThis.fetch = real; }
+});

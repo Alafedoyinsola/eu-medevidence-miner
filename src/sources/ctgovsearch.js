@@ -5,6 +5,19 @@ const said = (s) => { const t = String(s ?? 'UNKNOWN').toLowerCase().replace(/_/
 
 /** `anywhere` also matches a treatment or method, not only the condition. */
 /** { total, trials } newest update first; `total` counts every match, `trials` holds the first 10. */
+/**
+ * Trials of a method or treatment anywhere in the world. A search on loose words finds much that only
+ * mentions them, so the exact phrase leads, then its last two words ("CRISPR base editing": "base editing").
+ */
+export async function worldTrials({ term, ...rest }) {
+  const ws = term.split(/\s+/);
+  const phrases = [...new Set([ws.length > 1 ? `"${term}"` : term, ws.length > 2 ? `"${ws.slice(-2).join(' ')}"` : null].filter(Boolean))];
+  const got = await Promise.all(phrases.map((t) => ctgovTrials({ ...rest, term: t, anywhere: true })));
+  const k = got.findIndex((r) => r.total >= 3);
+  if (k >= 0) return { ...got[k], matched: phrases[k].replace(/"/g, '') };
+  return { ...(await ctgovTrials({ ...rest, term, anywhere: true })), matched: term };
+}
+
 export async function ctgovTrials({ term, places = [], phases = [], status = null, anywhere = false }) {
   const q = new URLSearchParams({ [anywhere ? 'query.term' : 'query.cond']: term, countTotal: 'true', pageSize: '10', sort: 'LastUpdatePostDate:desc', fields: 'NCTId,BriefTitle,OverallStatus,Phase,LeadSponsorName,EnrollmentCount' });
   if (places.length) q.set('query.locn', places.map((p) => `"${p}"`).join(' OR '));
