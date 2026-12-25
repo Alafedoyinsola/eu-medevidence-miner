@@ -19,6 +19,12 @@ export const wantsAssessment = (q) => EVALUATE.test(q);
 const ASSESS = `
 This question asks for an evaluation. Write 5 to 8 sentences: first what each named item is or requires, with its numbers and how it is worked out; then its purpose; then what the passages report about its effects, benefits, costs and limits, naming the setting of each study (country, years, sample). If the passages disagree, say so. End with a one-sentence overall judgement that follows from the cited passages. Leave out passages that are not about the question. Write about the subject, never about "the passages" or what they note; if no study findings are given, say so in one short sentence.`;
 
+// "Provide a comprehensive research synthesis on X" asks for the state of a field
+const SYNTHESIS = /\b(?:synthesi[sz]e?|synthesis|(?:literature|research|systematic|comprehensive|critical)\s+(?:review|overview|survey|summary|analysis)|state[- ]of[- ]the[- ]art)\b/i;
+export const wantsSynthesis = (q) => SYNTHESIS.test(q);
+const SYNTH = `
+This question asks for a research synthesis. Write 7 to 10 sentences: open with the overall picture; then the main named items of the kind the question asks for (standards by their number and issuing body, methods, systems, theories) and what each one covers, before anything narrower; then how the passages group or compare them; then where they disagree or what is still unsolved; end with one sentence on what this evidence can and cannot show. Combine passages rather than going through them one by one, and give a paper on a single narrow application at most a clause. Say so when a passage is a preprint or a proposal and not an adopted standard or established result. Write about the subject, never about "the passages".`;
+
 /** The numbers of the passages an answer cites. */
 export const citedIn = (answer) => new Set([...answer.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
 
@@ -27,7 +33,7 @@ export function groundedAnswer(text, n) {
   let answer;
   try { answer = String(JSON.parse(String(text).replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '').match(/\{[\s\S]*\}/)?.[0] ?? '').answer ?? '').trim(); } catch { return null; }
   const cited = [...answer.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]));
-  if (answer.length < 30 || answer.length > 2200 || !cited.length || cited.some((k) => k < 1 || k > n)) return null;
+  if (answer.length < 30 || answer.length > 3600 || !cited.length || cited.some((k) => k < 1 || k > n)) return null;
   return answer;
 }
 
@@ -77,14 +83,33 @@ export function pickPapers(found, ws) {
 async function papersFor(question, unread) {
   const assess = wantsAssessment(question);
   if (!RESEARCHY.test(question) && !assess) return [];
-  const found = !RESEARCHY.test(question) ? [] : await arxivFor(question).catch((err) => { console.error(`arXiv failed: ${err.message}`); unread.push('arXiv'); return []; });
-  if (found.length) return found;
   const key = [...new Set(low(keyWords(question)).match(/[\p{L}\p{N}-]{4,}/gu) ?? [])].filter((w) => !VAGUE.test(w));
+  const preprints = () => (!RESEARCHY.test(question) ? [] : arxivFor(question).catch((err) => { console.error(`arXiv failed: ${err.message}`); unread.push('arXiv'); return []; }));
+  // a synthesis covers a field: adopted standards and journal papers as well as preprints
+  if (wantsSynthesis(question)) {
+    const [pre, pub] = await Promise.all([preprints(), publishedFor(key, unread)]);
+    return interleave(pub, pre).slice(0, 7);
+  }
+  const found = await preprints();
+  return found.length ? found : publishedFor(key, unread);
+}
+
+/** Two ranked lists as one, best of each first, without a paper both hold. */
+export function interleave(a, b) {
+  const seen = new Set();
+  const name = (p) => low(p.title.replace(/^\S+ \S+: /, '')).replace(/[^\p{L}\p{N}]/gu, '').slice(0, 60);
+  return Array.from({ length: Math.max(a.length, b.length) }, (_, i) => [a[i], b[i]]).flat()
+    .filter((p) => p && !seen.has(name(p)) && seen.add(name(p)));
+}
+
+/** Published papers from OpenAlex, or from Crossref when it cannot be read or has none. */
+async function publishedFor(key, unread) {
   if (key.length < 2) return [];
-  const more = await openAlexPapers(key.slice(0, 7).join(' ')).catch((err) => { console.error(`OpenAlex failed: ${err.message}`); unread.push('OpenAlex'); return []; });
+  const words = key.slice(0, 7).join(' ');
+  const more = await openAlexPapers(words).catch((err) => { console.error(`OpenAlex failed: ${err.message}`); unread.push('OpenAlex'); return []; });
   const picked = pickPapers(more, key);
   if (picked.length) return picked;
-  return pickPapers(await crossrefPapers(key.slice(0, 7).join(' ')).catch((err) => { console.error(`Crossref failed: ${err.message}`); unread.push('Crossref'); return []; }), key);
+  return pickPapers(await crossrefPapers(words).catch((err) => { console.error(`Crossref failed: ${err.message}`); unread.push('Crossref'); return []; }), key);
 }
 
 /** Up to three arXiv abstracts that state the question's technical names and most of its other words. */
@@ -117,6 +142,7 @@ async function passages(question, unread) {
   const kept = papers.length && names.length ? wiki.filter((e) => names.some((n) => low(`${e.title} ${e.text}`).includes(low(n)))) : wiki;
   // an evaluation needs both: what the thing is (articles) and what studies found about it (papers)
   if (wantsAssessment(question)) return [...kept.slice(0, 3), ...papers.slice(0, 4)];
+  if (wantsSynthesis(question) && papers.length >= 3) return [...papers, ...kept.slice(0, 1)];
   return [...papers, ...kept].slice(0, 6);
 }
 
@@ -127,7 +153,7 @@ export async function backgroundAnswer(question, unread = []) {
   const docs = ev.map((e, k) => `[${k + 1}] ${e.title}\n${e.text}`).join('\n\n');
   let answer = null;
   if (llmEnabled()) {
-    answer = await chat([{ role: 'system', content: SYSTEM + (wantsAssessment(question) ? ASSESS : '') }, { role: 'user', content: `Question: ${question}\n\n${docs}` }], { maxTokens: wantsAssessment(question) ? 2500 : 1500, timeoutMs: 15000 })
+    answer = await chat([{ role: 'system', content: SYSTEM + (wantsAssessment(question) ? ASSESS : wantsSynthesis(question) ? SYNTH : '') }, { role: 'user', content: `Question: ${question}\n\n${docs}` }], { maxTokens: wantsAssessment(question) || wantsSynthesis(question) ? 3000 : 1500, timeoutMs: 15000 })
       .then((t) => groundedAnswer(t, ev.length)).catch(() => null);
   }
   // only what the answer rests on is listed as a source

@@ -93,3 +93,12 @@ test('papers come from Crossref when OpenAlex refuses the request', async () => 
     assert.deepEqual(unread, ['OpenAlex']);
   } finally { globalThis.fetch = real; }
 });
+
+test('a synthesis reads published work as well as preprints, each paper once', async () => {
+  const { wantsSynthesis, interleave } = await import('../src/intents/background.js');
+  assert.ok(wantsSynthesis('Provide a comprehensive research synthesis on tidal turbine blades.'));
+  assert.ok(!wantsSynthesis('What is the significance of the Magna Carta?'));
+  const p = (title) => ({ title });
+  assert.deepEqual(interleave([p('OpenAlex 2023: Blade fatigue'), p('OpenAlex 2021: Rotor wear')], [p('arXiv 2022: Blade Fatigue.'), p('arXiv 2020: Biofouling')]).map((x) => x.title),
+    ['OpenAlex 2023: Blade fatigue', 'OpenAlex 2021: Rotor wear', 'arXiv 2020: Biofouling']);
+});
