@@ -6,11 +6,11 @@ import { chat, llmEnabled, llmModel } from '../sources/llm.js';
 import { arxivPapers } from '../sources/arxiv.js';
 import { openAlexPapers } from '../sources/openalex.js';
 import { crossrefPapers } from '../sources/crossref.js';
-import { wikipediaEvidence } from './llmverdict.js';
+import { splitCites, wikipediaEvidence } from './llmverdict.js';
 
 const SYSTEM = `You answer a research question using only the numbered passages given.
 Write 2 to 4 plain sentences (5 to 7 when a synthesis, review or comparison is asked for) that answer it directly, with the specific names, dates and numbers the passages state, citing each fact as [1], [2] and so on.
-If the passages do not answer the question, say exactly what they do and do not establish. No outside facts.
+If the passages do not answer the question, say exactly what they do and do not establish. No outside facts. A ratio whose confidence interval includes 1, or a difference whose interval includes 0, is not statistically significant: say so, and never call it a higher or lower risk. Never state that one measure both changes and does not change: when sources differ on it, say that they differ.
 Reply as JSON: {"answer": "..."}`;
 
 // "Evaluate the ... requirements" asks for a judgement, not only for what the thing is
@@ -26,12 +26,12 @@ const SYNTH = `
 This question asks for a research synthesis. Write 7 to 10 sentences: open with the overall picture; then the main named items of the kind the question asks for (standards by their number and issuing body, methods, systems, theories) and what each one covers, before anything narrower; then how the passages group or compare them; then where they disagree or what is still unsolved; end with one sentence on what this evidence can and cannot show. Combine passages rather than going through them one by one, and give a paper on a single narrow application at most a clause. Say so when a passage is a preprint or a proposal and not an adopted standard or established result. Write about the subject, never about "the passages".`;
 
 /** The numbers of the passages an answer cites. */
-export const citedIn = (answer) => new Set([...answer.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
+export const citedIn = (answer) => new Set([...splitCites(answer).matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
 
 /** Check a model answer: it must cite, and only passages that exist. */
 export function groundedAnswer(text, n) {
   let answer;
-  try { answer = String(JSON.parse(String(text).replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '').match(/\{[\s\S]*\}/)?.[0] ?? '').answer ?? '').trim(); } catch { return null; }
+  try { answer = String(JSON.parse(String(text).replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '').match(/\{[\s\S]*\}/)?.[0] ?? '').answer ?? '').trim(); answer = splitCites(answer); } catch { return null; }
   const cited = [...answer.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]));
   if (answer.length < 30 || answer.length > 3600 || !cited.length || cited.some((k) => k < 1 || k > n)) return null;
   return answer;

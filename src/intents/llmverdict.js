@@ -6,6 +6,12 @@ import { cached, clip } from '../http.js';
 import { chat, llmModel } from '../sources/llm.js';
 import { articleText, search, titleFor } from '../sources/wikipedia.js';
 
+/** Grouped citations one by one: "[1, 2, 6]" and "[2-4]" become "[1][2][6]" and "[2][3][4]". */
+export const splitCites = (text) => String(text).replace(/\[(\d{1,2}(?:\s*[,;\u2013-]\s*\d{1,2})+)\]/g, (_, g) => g.split(/\s*[,;]\s*/).flatMap((x) => {
+  const [a, b] = x.split(/\s*[\u2013-]\s*/).map(Number);
+  return b > a ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : b ? [a, b] : [a];
+}).map((n) => `[${n}]`).join(''));
+
 export const VERDICTS = ['True', 'Mostly True', 'Mixed', 'Misleading', 'Mostly False', 'False', 'Unverified'];
 
 const STOP = new Set('the a an and or of in on at to for by with from is are was were be been being has have had it its this that these those as than then into about over under not no yes their his her they he she we you i our your which who whom what when where why how also more most less least very can could would should may might will shall do does did'.split(' '));
@@ -137,7 +143,7 @@ export async function llmVerdict(claim, prior) {
       ? ` The passages retrieved do not state this directly; the verdict rests on the model's general knowledge (${llmModel()}).`
       : ` Verdict written by a language model (${llmModel()}) from the cited text, which this service fetched itself.`;
     // citations refer to the numbered passages; name them so the reasoning reads on its own
-    const named = reply.reasoning.replace(/\[(\d+)\]/g, (s, n) => (ev[n - 1] ? `[${ev[n - 1].title}]` : ''));
+    const named = splitCites(reply.reasoning).replace(/\[(\d+)\]/g, (s, n) => (ev[n - 1] ? `[${ev[n - 1].title}]` : ''));
     return { verdict: reply.verdict, reasoning: `${named}${note}`, sources };
   });
 }

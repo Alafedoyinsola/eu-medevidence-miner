@@ -102,3 +102,14 @@ test('a synthesis reads published work as well as preprints, each paper once', a
   assert.deepEqual(interleave([p('OpenAlex 2023: Blade fatigue'), p('OpenAlex 2021: Rotor wear')], [p('arXiv 2022: Blade Fatigue.'), p('arXiv 2020: Biofouling')]).map((x) => x.title),
     ['OpenAlex 2023: Blade fatigue', 'OpenAlex 2021: Rotor wear', 'arXiv 2020: Biofouling']);
 });
+
+test('grouped citations count: every source an answer cites is listed, and a made-up one is refused', async () => {
+  const { citedIn, groundedAnswer } = await import('../src/intents/background.js');
+  const { splitCites } = await import('../src/intents/llmverdict.js');
+  assert.equal(splitCites('A [1, 2, 6]. B [2-4]. C [3].'), 'A [1][2][6]. B [2][3][4]. C [3].');
+  assert.equal(splitCites('Range [2019-2021] stays.'), 'Range [2019-2021] stays.');
+  assert.deepEqual([...citedIn('A [1, 2]. B [4\u20136].')], [1, 2, 4, 5, 6]);
+  const reply = (t) => JSON.stringify({ answer: t });
+  assert.equal(groundedAnswer(reply('Two standards cover this subject [1, 3].'), 3), 'Two standards cover this subject [1][3].');
+  assert.equal(groundedAnswer(reply('Two standards cover this subject [1, 9].'), 3), null);
+});
