@@ -2,10 +2,15 @@
 // randomised trials, each cited by PMID with its authors' own conclusion. Used when a question asks
 // what the evidence shows (not which trials are registered), and when the trial registers find nothing.
 import { clip } from '../http.js';
-import { COHORT_TIER, findArticles, TIERS } from '../sources/pubmed.js';
+import { COHORT_TIER, findArticles, STUDY_TIER, TIERS } from '../sources/pubmed.js';
 
 // instructions and lead-ins that say how to answer, not what about
+const FIGURE = '(?:(?:statistical\\s+)?effect\\s+(?:sizes?|estimates?)|(?:9\\d\\s*%\\s*)?(?:CIs?|confidence\\s+intervals?)|(?:odds|hazard|risk)\\s+ratios?|relative\\s+risks?|p[- ]values?|(?:statistical|confidence)\\s+bounds?)';
 const INSTRUCTIONS = [
+  // "Report the statistical effect size and 95% CI for X", "State the statistical bounds clearly."
+  new RegExp(`\\b(?:please\\s+)?(?:report|state|give|provide|quote|find|list|include|what\\s+(?:is|are|was|were))\\s+(?:the\\s+)?(?:exact\\s+|reported\\s+|pooled\\s+)*${FIGURE}(?:\\s*(?:,|and|with|or|\\()+\\s*(?:the\\s+|its\\s+|their\\s+)?${FIGURE}\\)?)*\\s+(?:for|of|on|from|in)\\s+(?:the\\s+)?`, 'gi'),
+  new RegExp(`(?:,?\\s*\\band\\s+)?\\b(?:please\\s+)?(?:report|state|give|provide|quote|include)\\s+(?:the\\s+)?(?:exact\\s+)?${FIGURE}(?:\\s*(?:,|and|with)+\\s*(?:the\\s+)?${FIGURE})*(?:\\s+(?:clearly|explicitly|exactly|precisely))?\\s*(?=[.?!]|$)[.?!]?`, 'gi'),
+  /(?:,?\s*\band\s+)?\b(?:please\s+)?(?:include|cite|give|list|provide|state|report)\s+(?:the\s+|a\s+|its\s+)?(?:supporting|source|relevant|corresponding|primary|exact)\s+(?:study\s+|paper\s+|article\s+|source\s+)?(?:identifiers?|pmids?|dois?|references?|citations?|sources?|papers?|stud(?:y|ies))\b[^.?!]*[.?!]?/gi,
   /\b(?:looking\s+(?:at|across)|across|in|from|using)\s+(?:the\s+)?(?:published|peer[- ]reviewed)(?:[\s,]+(?:and|published|peer[- ]reviewed|scientific|medical))*\s+(?:studies|research|literature|papers?|articles?|evidence)\b,?/gi,
   /\bwhat\s+(?:are|were|is)\s+the\s+(?:quantitative\s+|main\s+|key\s+|reported\s+|numerical\s+)*(?:results?|findings?|estimates?|effect\s+sizes?)\s+(?:on|of|for|about|regarding|from)\s+/gi,
   /\b(?:cohort|observational|longitudinal|prospective|epidemiologic(?:al)?)\s+(?:associations?|studies|study|evidence|data)\s+(?:between|of|on|linking)\s+/gi,
@@ -49,6 +54,9 @@ export const asksForEvidence = (q) =>
   /\b(?:evidence|meta-?analys[ie]s|systematic\s+reviews?|cochrane|efficac\w*|effective(?:ness)?|reduc\w+|prevent\w*|improv\w+|treat\w*|caus\w+|lower\w*|increas\w+|protect\w*|shorten\w*|risks?|safe(?:ty)?|side\s+effects?|vaccin\w+|therap\w+|supplement\w*|mortality|incidence|associat\w+|cohorts?|case-control|observational|peer[- ]reviewed|published|literature|outcomes?\s+of|benefits?|harms?)\b/i.test(q)
   && !/\b(?:recruiting|registered|enrolling|sites?\s+in|which\s+(?:trials|studies)\s+are)\b/i.test(q);
 
+/** Does the question ask for a study's own numbers or its identifiers ("effect size and 95% CI ... cite the PMID")? */
+export const asksForFigures = (q) => /\b(?:effect\s+(?:sizes?|estimates?)|confidence\s+intervals?|(?:odds|hazard|risk)\s+ratios?|relative\s+risks?|pmids?)\b|\b9\d\s*%\s*CIs?\b/i.test(q);
+
 /** Is the question about an association seen in people followed over time, not a treatment's effect? */
 export const asksForCohorts = (q) => /\b(?:cohorts?|case-control|observational|longitudinal|associat\w+|risk factors?|incident|hazard ratios?|epidemiolog\w+)\b/i.test(q);
 
@@ -86,6 +94,8 @@ export function titleQuery(words) {
   return own.length < 2 ? null : own.map((w) => `(${wordings(w).map((x) => `${x}[ti]`).join(' OR ')})`).join(' AND ');
 }
 
+const LINKING = /^(?:during|before|after|within|while|through|among|using|given|receiving|undergoing|very|extremely|highly|\d[\d.]*-?(?:seconds?|minutes?|min|hours?|h|days?|weeks?|months?|years?|mg|g|ml|mcg))$/;
+
 /** How many of the topic words an article states, its title counting double. */
 function overlap(a, words, group = false) {
   const title = a.title.toLowerCase();
@@ -110,9 +120,13 @@ export const cohortFit = (a) => (FIGURES.test(a.abstract) ? 2 : 0)
  * the articles that state the most topic words. Null when PubMed holds nothing relevant; throws when it cannot be read.
  */
 export async function literature(question, max = 4) {
-  const cohorts = asksForCohorts(question);
-  const tiers = cohorts ? [TIERS[0], COHORT_TIER] : TIERS;
-  const words = evidenceTerms(question).filter((w, i, all) => all.findIndex((x) => stemOf(x) === stemOf(w)) === i).slice(0, 8);
+  // a hazard ratio is reported by trials as well: alone it does not ask for cohort studies
+  const cohorts = asksForCohorts(question.replace(/\bhazard ratios?\b/gi, ' '));
+  const figures = !cohorts && asksForFigures(question);
+  const tiers = cohorts ? [TIERS[0], COHORT_TIER] : figures ? [...TIERS, STUDY_TIER] : TIERS;
+  // a precise question names more than eight things; its linking words and durations find nothing
+  const words = evidenceTerms(question).filter((w) => !figures || !LINKING.test(w))
+    .filter((w, i, all) => all.findIndex((x) => stemOf(x) === stemOf(w)) === i).slice(0, figures ? 10 : 8);
   if (!words.length) return null;
   const seen = new Map();
   let total = 0;
@@ -141,20 +155,22 @@ export async function literature(question, max = 4) {
   }
   if (!read) throw new Error('PubMed could not be read'); // not the same as holding nothing
   const need = Math.max(2, Math.ceil(words.length * 0.6) + 1);
-  const ranked = [...seen.values()].map((a) => ({ ...a, score: overlap(a, words, cohorts) + (a.tier === 0 && !/protocol/i.test(a.title) ? 1 : 0) + (cohorts ? cohortFit(a) : 0) }))
+  const ranked = [...seen.values()].map((a) => ({ ...a, score: overlap(a, words, cohorts) + (a.tier === 0 && !/protocol/i.test(a.title) ? 1 : 0) + (cohorts ? cohortFit(a) : figures && FIGURES.test(a.abstract) ? 2 : 0) }))
     .filter((a) => !/^(?:withdrawn|retracted)\b/i.test(a.title))
     .filter((a) => a.score >= need).sort((x, y) => y.score - x.score || Number(y.year) - Number(x.year));
   if (!ranked.length) return null;
   // asked for cohort results: the cohorts themselves beside the reviews, not reviews alone
   const picked = cohorts ? [...ranked.filter((a) => a.tier === 1 && FIGURES.test(a.abstract)).slice(0, Math.ceil(max / 2)), ...ranked.filter((a) => a.tier === 0)].slice(0, max) : ranked.slice(0, max);
   if (picked.length < max) picked.push(...ranked.filter((a) => !picked.includes(a)).slice(0, max - picked.length));
-  return { articles: picked, count: Math.max(total, ranked.length), terms: words, cohorts };
+  return { articles: picked, count: Math.max(total, ranked.length), terms: words, cohorts, figures };
 }
 
 /** The sentences of an abstract that give effect sizes, for a question that asks for them. */
-export function withFigures(a) {
+export function withFigures(a, words = []) {
   const all = a.abstract.split(/(?<=[.!?])\s+(?=[A-Z])/);
-  return all.filter((s) => FIGURES.test(s) && /\d\.\d/.test(s)).slice(0, 2).join(' ');
+  const says = (s) => words.filter((w) => w.split(' ').every((x) => s.toLowerCase().includes(stemOf(x)))).length;
+  // the figures on what was asked first, then in the abstract's own order
+  return all.filter((s) => FIGURES.test(s) && /\d\.\d/.test(s)).map((s, i) => ({ s, i, n: says(s) })).sort((x, y) => y.n - x.n || x.i - y.i).slice(0, 2).map((x) => x.s).join(' ');
 }
 
 const firstSentences = (s, n = 2) => s.split(/(?<=[.!?])\s+(?=[A-Z])/).slice(0, n).join(' ');
@@ -162,9 +178,10 @@ const firstSentences = (s, n = 2) => s.split(/(?<=[.!?])\s+(?=[A-Z])/).slice(0, 
 /** Answer text and sources for a literature result. */
 export function describeLiterature(lit) {
   const arts = lit.articles.slice(0, 4);
-  const items = arts.map((a) => `PMID ${a.pmid} (${a.year}, ${a.kind}) "${clip(a.title, 120)}": ${lit.cohorts && withFigures(a) ? `${clip(withFigures(a), 420)} Conclusion: ` : ''}${clip(firstSentences(a.conclusion || a.abstract), 320)}`);
+  const figuresOf = (a) => withFigures(a, lit.figures ? lit.terms : []);
+  const items = arts.map((a) => `PMID ${a.pmid}${(lit.figures || lit.cohorts) && a.doi ? `, DOI ${a.doi}` : ''} (${a.year}, ${a.kind}) "${clip(a.title, lit.figures ? 200 : 120)}": ${(lit.cohorts || lit.figures) && figuresOf(a) ? `${clip(figuresOf(a), 420)} Conclusion: ` : ''}${clip(firstSentences(a.conclusion || a.abstract), 320)}`);
   return {
-    text: `Published evidence (PubMed systematic reviews and ${lit.cohorts ? 'cohort or other observational studies' : 'randomised trials'}, ${arts.length} most relevant shown, searched for: ${lit.terms.join(' ')}). ${items.join(' ')} These are the authors' own ${lit.cohorts ? 'figures and conclusions' : 'conclusions'}, quoted from the abstracts, not a new analysis.`,
+    text: `Published evidence (PubMed systematic reviews and ${lit.cohorts ? 'cohort or other observational studies' : lit.figures ? 'trials and other primary studies' : 'randomised trials'}, ${arts.length} most relevant shown, searched for: ${lit.terms.join(' ')}). ${items.join(' ')} These are the authors' own ${lit.cohorts || lit.figures ? 'figures and conclusions' : 'conclusions'}, quoted from the abstracts, not a new analysis.`,
     sources: arts.map((a) => a.url),
     pmids: arts.map((a) => a.pmid),
   };
@@ -173,13 +190,13 @@ export function describeLiterature(lit) {
 const SUMMARY = `You answer a health research question from the numbered PubMed abstracts given, and nothing else.
 Write 1 to 3 plain sentences that answer the question directly (what the trials or reviews found, with effect sizes when the abstracts state them), citing each claim as [PMID n] using only the PMIDs given.
 An association seen in a cohort is not a cause: word it as an association.
-If the abstracts do not answer the question, say so. No advice, no outside facts.
+If the abstracts do not answer the question, say so. When asked for figures, open with the one study that matches the population, intervention and outcome asked about: each group's rate, the effect size and both bounds of its confidence interval, what was compared, and its DOI when given; say whether the interval includes no effect. No advice, no outside facts.
 Reply as JSON: {"answer": "..."}`;
 
 /** A short direct answer written by the model from the articles' abstracts, or null. */
 export async function summarise(question, lit, chat) {
   const arts = lit.articles.slice(0, 4);
-  const docs = arts.map((a) => `PMID ${a.pmid} (${a.year}, ${a.kind}): ${a.title}\n${clip(a.abstract || a.conclusion, 2200)}`).join('\n\n');
+  const docs = arts.map((a) => `PMID ${a.pmid}${a.doi ? `, DOI ${a.doi}` : ''} (${a.year}, ${a.kind}): ${a.title}\n${clip(a.abstract || a.conclusion, 2200)}`).join('\n\n');
   const text = String(await chat([{ role: 'system', content: SUMMARY }, { role: 'user', content: `Question: ${topicOf(question)}\n\n${docs}` }], { maxTokens: 1500, timeoutMs: 15000 }))
     .replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '');
   let answer;

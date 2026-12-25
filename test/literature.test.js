@@ -107,3 +107,19 @@ test('a worldwide trial search leads with the exact phrase, then its last two wo
     assert.deepEqual([(await worldTrials({ term: 'beetle leg folds' })).total], [900]);
   } finally { globalThis.fetch = real; }
 });
+
+import { asksForFigures, describeLiterature, healthQuestion } from '../src/intents/literature.js';
+test('a request for an effect size and PMID is searched on its subject, not on its instructions', () => {
+  const q = 'Report the statistical effect size and 95% CI for delivery-room intubation rates with assisted ventilation during 120-second delayed cord clamping in extremely preterm infants, and cite the supporting PMID and DOI. State the statistical bounds clearly.';
+  assert.ok(asksForFigures(q) && healthQuestion(q));
+  assert.doesNotMatch(topicOf(q), /effect size|CI\b|PMID|DOI|bounds|cite/);
+  assert.match(topicOf(q), /^delivery-room intubation rates .* extremely preterm infants/);
+  assert.doesNotMatch(keyWords(q), /PMID|DOI|statistical/);
+  assert.equal(topicOf('What is the hazard ratio for death with statins in dialysis patients?'), 'death with statins in dialysis patients?');
+  assert.ok(!asksForFigures('What is CRISPR base editing?'));
+});
+test('figures on the outcome asked about come first, with the DOI', () => {
+  const a = { pmid: '1', doi: '10.1/x', year: '2025', kind: 'primary study', title: 'T', url: 'u', conclusion: 'Less intubation.', abstract: 'Mortality did not differ (OR, 1.10; 95% CI, 0.80-1.50). Growth was similar (OR, 1.01; 95% CI, 0.90-1.20). Intubation was less frequent (OR, 0.52; 95% CI, 0.30-0.89).' };
+  const t = describeLiterature({ articles: [a], terms: ['intubation'], cohorts: false, figures: true }).text;
+  assert.match(t, /DOI 10\.1\/x/); assert.match(t, /Intubation was less frequent \(OR, 0\.52; 95% CI, 0\.30-0\.89\)/);
+});

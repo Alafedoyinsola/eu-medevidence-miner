@@ -14,6 +14,9 @@ export const TIERS = [
 // for questions on associations: what follows people over time rather than assigning a treatment
 export const COHORT_TIER = { kind: 'cohort or other observational study', filter: '(cohort studies[mh] OR cohort[tiab] OR case-control studies[mh] OR longitudinal[tiab]) NOT (review[pt] OR meta-analysis[pt])' };
 
+// for a question that asks for one study's figures: secondary analyses and unlabelled trials too
+export const STUDY_TIER = { kind: 'primary study', filter: 'hasabstract NOT (review[pt] OR systematic review[pt] OR meta-analysis[pt] OR comment[pt] OR editorial[pt] OR letter[pt])' };
+
 const text = (v) => {
   if (v == null) return '';
   if (typeof v === 'string' || typeof v === 'number') return String(v);

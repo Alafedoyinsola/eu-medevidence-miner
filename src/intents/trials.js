@@ -9,7 +9,7 @@ import { NCT_QUESTION, nctAnswer } from './nctlookup.js';
 import { fifaAnswer } from './fifaranking.js';
 import { namesNoCondition, registerCounts } from './registercounts.js';
 import { EUCT_QUESTION, euctAnswer } from './euctlookup.js';
-import { asksForEvidence, describeLiterature, healthQuestion, literature, onSubject, summarise, topicOf } from './literature.js';
+import { asksForEvidence, asksForFigures, describeLiterature, healthQuestion, literature, onSubject, summarise, topicOf } from './literature.js';
 import { chat, llmEnabled, llmModel } from '../sources/llm.js';
 import { paperAnswer } from './paperlookup.js';
 import { backgroundAnswer } from './background.js';
@@ -55,9 +55,9 @@ async function runResearch(input) {
     const counts = await registerCounts(q).catch(() => null);
     if (counts) return counts;
   }
-  const wantsEvidence = asksForEvidence(question);
   let noPubMed = false;
   const health = healthQuestion(question);
+  const wantsEvidence = asksForEvidence(question) || (health && asksForFigures(question));
   // "studies", "phase" and "register" are everyday words outside health
   const trialQuestion = q.phases.length > 0 || /\b(?:trials?|recruit\w*|enrol\w*|ctis|eudract|isrctn|clinicaltrials)\b/i.test(question) || (health && /\b(?:stud(?:y|ies)|registr\w*|sponsor\w*|phase)\b/i.test(question));
   // guidelines, comparisons and explanations need more than the conclusions of a few trials

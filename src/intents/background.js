@@ -6,6 +6,7 @@ import { chat, llmEnabled, llmModel } from '../sources/llm.js';
 import { arxivPapers } from '../sources/arxiv.js';
 import { openAlexPapers } from '../sources/openalex.js';
 import { crossrefPapers, crossrefStandards } from '../sources/crossref.js';
+import { topicOf } from './literature.js';
 import { splitCites, wikipediaEvidence } from './llmverdict.js';
 
 const SYSTEM = `You answer a research question using only the numbered passages given.
@@ -40,7 +41,7 @@ export function groundedAnswer(text, n) {
 const QWORDS = new Set('in which what when where who whom whose why how was were is are did does do the a an of to for on at by with and or years year about'.split(' '));
 // the wording of the request itself: "Provide a comprehensive research synthesis on X" is about X
 const REQUEST = /^\s*(?:please\s+)?(?:(?:can|could)\s+you\s+)?(?:provide|give(?:\s+me)?|write|prepare|produce|create|present|summari[sz]e|synthesi[sz]e|review|conduct|do)\s+(?:(?:an?|the|me|comprehensive|detailed|in-depth|thorough|brief|short|concise|complete|full|critical|technical|current|latest|recent|research|literature|evidence|scientific|academic|synthesis|summary|overview|review|analysis|report|comparison|survey|findings|state|of|art)\s+)*(?:on|of|about|into|for|regarding|comparing|covering)\s+/i;
-export const subjectOf = (q) => { const s = q.replace(REQUEST, ''); return s.trim().length > 3 ? s : q; };
+export const subjectOf = (q) => { const s = topicOf(q).replace(REQUEST, ''); return s.trim().length > 3 ? s : q; };
 
 /** The question's key words, for a Wikipedia search. */
 export const keyWords = (q) => subjectOf(q).replace(/^\s*(?:please\s+)?(?:compare|analy[sz]e|assess|evaluate|examine|explain|describe|discuss|investigate|explore|outline)\s+/i, '').replace(/\s*\([A-Z][A-Z\d-]+\)/g, '').replace(/[?!.]+$/, '').split(/\s+/).filter((w) => !QWORDS.has(w.toLowerCase())).join(' ');
