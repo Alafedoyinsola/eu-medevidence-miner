@@ -5,6 +5,7 @@ import { clip } from '../http.js';
 import { chat, llmEnabled, llmModel } from '../sources/llm.js';
 import { arxivPapers } from '../sources/arxiv.js';
 import { openAlexPapers } from '../sources/openalex.js';
+import { crossrefPapers } from '../sources/crossref.js';
 import { wikipediaEvidence } from './llmverdict.js';
 
 const SYSTEM = `You answer a research question using only the numbered passages given.
@@ -16,7 +17,7 @@ Reply as JSON: {"answer": "..."}`;
 const EVALUATE = /^\s*(?:please\s+)?(?:(?:can|could)\s+you\s+)?(?:critically\s+)?(?:evaluate|assess|appraise|critique|analy[sz]e|examine)\b|\b(?:strengths|weaknesses|limitations|advantages|disadvantages|pros and cons|effectiveness)\b/i;
 export const wantsAssessment = (q) => EVALUATE.test(q);
 const ASSESS = `
-This question asks for an evaluation. Write 5 to 8 sentences: first what each named item is or requires, with its numbers and how it is worked out; then its purpose; then what the passages report about its effects, benefits, costs and limits, naming the setting of each study (country, years, sample). If the passages disagree, say so. End with a one-sentence overall judgement that follows from the cited passages. Leave out passages that are not about the question.`;
+This question asks for an evaluation. Write 5 to 8 sentences: first what each named item is or requires, with its numbers and how it is worked out; then its purpose; then what the passages report about its effects, benefits, costs and limits, naming the setting of each study (country, years, sample). If the passages disagree, say so. End with a one-sentence overall judgement that follows from the cited passages. Leave out passages that are not about the question. Write about the subject, never about "the passages" or what they note; if no study findings are given, say so in one short sentence.`;
 
 /** The numbers of the passages an answer cites. */
 export const citedIn = (answer) => new Set([...answer.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
@@ -81,7 +82,9 @@ async function papersFor(question, unread) {
   const key = [...new Set(low(keyWords(question)).match(/[\p{L}\p{N}-]{4,}/gu) ?? [])].filter((w) => !VAGUE.test(w));
   if (key.length < 2) return [];
   const more = await openAlexPapers(key.slice(0, 7).join(' ')).catch((err) => { console.error(`OpenAlex failed: ${err.message}`); unread.push('OpenAlex'); return []; });
-  return pickPapers(more, key);
+  const picked = pickPapers(more, key);
+  if (picked.length) return picked;
+  return pickPapers(await crossrefPapers(key.slice(0, 7).join(' ')).catch((err) => { console.error(`Crossref failed: ${err.message}`); unread.push('Crossref'); return []; }), key);
 }
 
 /** Up to three arXiv abstracts that state the question's technical names and most of its other words. */

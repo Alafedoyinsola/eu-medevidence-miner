@@ -73,3 +73,23 @@ test('an evaluation question is told apart from a plain one, and reads articles 
     assert.ok(!asked.some((h) => /arxiv/.test(h)));
   } finally { globalThis.fetch = real; }
 });
+
+test('papers come from Crossref when OpenAlex refuses the request', async () => {
+  const { backgroundAnswer } = await import('../src/intents/background.js');
+  const real = globalThis.fetch;
+  const unread = [];
+  globalThis.fetch = async (u) => {
+    const url = String(u?.url ?? u);
+    if (/openalex/.test(url)) return new Response('{}', { status: 429 });
+    const body = /crossref/.test(url)
+      ? { message: { items: [{ DOI: '10.1/hedge', title: ['Hedgerow planting and soil erosion'], issued: { 'date-parts': [[2021]] }, abstract: '<jats:p>Hedgerow planting reduced soil erosion on sloping farmland over nine seasons, with the largest gains on the steepest plots and none on level ground.</jats:p>' }] } }
+      : { query: { search: [] } };
+    return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const r = await backgroundAnswer('Assess hedgerow planting against soil erosion.', unread);
+    assert.deepEqual(r.sources, ['https://doi.org/10.1/hedge']);
+    assert.doesNotMatch(r.text, /jats/);
+    assert.deepEqual(unread, ['OpenAlex']);
+  } finally { globalThis.fetch = real; }
+});
