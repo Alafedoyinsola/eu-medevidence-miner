@@ -104,7 +104,7 @@ async function runResearch(input) {
       if (noPubMed) bg.text += ' PubMed could not be read just now, so published trials and reviews are not covered.';
       const brief = clip(`${bg.papers ? 'papers+' : ''}wiki${bg.modelWritten ? '+ans' : ''} ${bg.sources.length}: ${question}`, 80);
       return {
-        answer: bg.papers ? bg.text : `${bg.text} ${registersRead.length ? `No clinical trial matching this question is registered in ${registersRead.join(' or ')} as of ${today}.` : ''}`.trim(),
+        answer: bg.papers ? bg.text : `${bg.text} ${wantsEvidence && registersRead.length ? `No clinical trial matching this question is registered in ${registersRead.join(' or ')} as of ${today}.` : ''}`.trim(),
         brief, source_count: bg.sources.length, sources: bg.sources, parsed: q, as_of: today, ctis: null, isrctn: null,
       };
     }
