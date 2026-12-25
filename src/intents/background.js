@@ -5,7 +5,7 @@ import { clip } from '../http.js';
 import { chat, llmEnabled, llmModel } from '../sources/llm.js';
 import { arxivPapers } from '../sources/arxiv.js';
 import { openAlexPapers } from '../sources/openalex.js';
-import { crossrefPapers } from '../sources/crossref.js';
+import { crossrefPapers, crossrefStandards } from '../sources/crossref.js';
 import { splitCites, wikipediaEvidence } from './llmverdict.js';
 
 const SYSTEM = `You answer a research question using only the numbered passages given.
@@ -87,8 +87,8 @@ async function papersFor(question, unread) {
   const preprints = () => (!RESEARCHY.test(question) ? [] : arxivFor(question).catch((err) => { console.error(`arXiv failed: ${err.message}`); unread.push('arXiv'); return []; }));
   // a synthesis covers a field: adopted standards and journal papers as well as preprints
   if (wantsSynthesis(question)) {
-    const [pre, pub] = await Promise.all([preprints(), publishedFor(key, unread)]);
-    return interleave(pub, pre).slice(0, 7);
+    const [pre, pub, std] = await Promise.all([preprints(), publishedFor(key, unread), standardsFor(question, key)]);
+    return interleave(interleave(pub, pre).slice(0, std.length ? 5 : 7).concat(std), []);
   }
   const found = await preprints();
   return found.length ? found : publishedFor(key, unread);
@@ -100,6 +100,17 @@ export function interleave(a, b) {
   const name = (p) => low(p.title.replace(/^\S+ \S+: /, '')).replace(/[^\p{L}\p{N}]/gu, '').slice(0, 60);
   return Array.from({ length: Math.max(a.length, b.length) }, (_, i) => [a[i], b[i]]).flat()
     .filter((p) => p && !seen.has(name(p)) && seen.add(name(p)));
+}
+
+/** For a question on standards: up to four issued ones whose title names its subject. */
+async function standardsFor(question, key) {
+  if (!/\bstandards?\b/i.test(question)) return [];
+  const subject = key.filter((w) => !/^standards?$/.test(w));
+  if (!subject.length) return [];
+  const all = await crossrefStandards(subject.slice(0, 5).join(' ')).catch((err) => { console.error(`Crossref standards failed: ${err.message}`); return []; });
+  const seen = new Set();
+  return all.filter((s) => subject.slice(0, 2).every((w) => wordRe(w).test(s.title)) && !seen.has(low(s.title)) && seen.add(low(s.title))).slice(0, 4)
+    .map((s) => ({ title: `Issued standard: ${s.title}`, text: `${s.title}. A standard published by ${s.publisher}. Only its title and publisher are known here, not its contents.`, url: s.url, paper: true }));
 }
 
 /** Published papers from OpenAlex, or from Crossref when it cannot be read or has none. */

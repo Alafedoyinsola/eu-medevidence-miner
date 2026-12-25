@@ -113,3 +113,21 @@ test('grouped citations count: every source an answer cites is listed, and a mad
   assert.equal(groundedAnswer(reply('Two standards cover this subject [1, 3].'), 3), 'Two standards cover this subject [1][3].');
   assert.equal(groundedAnswer(reply('Two standards cover this subject [1, 9].'), 3), null);
 });
+
+test('a synthesis on standards names the issued ones, from their Crossref records', async () => {
+  const { crossrefStandards } = await import('../src/sources/crossref.js');
+  const { backgroundAnswer } = await import('../src/intents/background.js');
+  const real = globalThis.fetch;
+  globalThis.fetch = async (u) => {
+    if (!String(u).includes('type:standard')) return new Response('{}', { status: 404 });
+    return new Response(JSON.stringify({ message: { items: [
+      { title: ['IEEE Standard for Beehive Telemetry'], DOI: '10.1/a', publisher: 'IEEE' },
+      { title: ['Internet of Things. Telemetry'], DOI: '10.1/b', publisher: 'BSI' }] } }), { headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    assert.equal((await crossrefStandards('beehive telemetry')).length, 2);
+    const r = await backgroundAnswer('Provide a comprehensive research synthesis on beehive telemetry standards.');
+    assert.match(r.text, /IEEE Standard for Beehive Telemetry/);
+    assert.deepEqual(r.sources, ['https://doi.org/10.1/a']);
+  } finally { globalThis.fetch = real; }
+});

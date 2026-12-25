@@ -11,3 +11,12 @@ export async function crossrefPapers(query, max = 25) {
       .filter((p) => p.abstract.length > 100);
   });
 }
+
+/** Published standards (IEEE, BSI and others) by title. Their records seldom hold an abstract. */
+export async function crossrefStandards(query, max = 12) {
+  return cached(`crs|${max}|${query}`, 24 * 3600_000, async () => {
+    const r = await getJson('Crossref', `https://api.crossref.org/works?rows=${max}&filter=type:standard&select=DOI,title,publisher&query.bibliographic=${encodeURIComponent(query)}`, { timeoutMs: 8000 });
+    return (r.message?.items ?? []).filter((a) => a.title?.[0] && a.DOI)
+      .map((a) => ({ title: clean(a.title[0]).replace(/\ufffd+/g, ' -').replace(/\s+/g, ' '), publisher: clean(a.publisher), url: `https://doi.org/${a.DOI}` }));
+  });
+}
