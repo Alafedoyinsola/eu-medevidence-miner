@@ -2,7 +2,7 @@
 // share of final energy consumption rose"), or was a stated value in one year, checked against the
 // World Bank's yearly series.
 import { clip } from '../http.js';
-import { wbCountries, wbSeries } from '../sources/worldbank.js';
+import { wbCountries, wbReleases, wbSeries } from '../sources/worldbank.js';
 
 // what a claim calls the figure -> the World Bank indicator; the first match wins, so narrower wordings come first
 const INDICATORS = [
@@ -103,7 +103,7 @@ export function valueClaim(claim) {
   const value = Number(plain) * size * (sign ? -1 : 1);
   // the last digit written: 2.87 -> 0.01, "28 million" -> a million, 15,000 -> 1,000
   const step = plain.includes('.') ? 10 ** -plain.split('.')[1].length : 10 ** (/,/.test(digits) ? plain.match(/0*$/)[0].length : 0);
-  return { indicator: hit[1], year: Number(years[0]), value, step: step * size, op: more ? '>' : less ? '<' : '=', about: /\b(?:about|around|approximately|roughly|nearly|almost|some|circa|close to)\b|~/i.test(rest), named: NAMED.test(text) };
+  return { indicator: hit[1], year: Number(years[0]), value, step: step * size, digits: plain.split('.')[1]?.length ?? 0, op: more ? '>' : less ? '<' : '=', about: /\b(?:about|around|approximately|roughly|nearly|almost|some|circa|close to)\b|~/i.test(rest), named: NAMED.test(text) };
 }
 
 // a part of the country, or a place inside it: the national figure does not answer the claim
@@ -129,12 +129,22 @@ async function valueCheck(claim) {
   const gap = (r) => Math.abs(r.v - s.value) / Math.max(Math.abs(r.v), 1e-9);
   const exact = (r) => (s.op === '>' ? r.v > s.value : s.op === '<' ? r.v < s.value : Math.abs(r.v - s.value) <= s.step / 2 + 1e-9 || (s.about && gap(r) <= 0.05));
   const best = read.find(exact) ?? [...read].sort((x, y) => gap(x) - gap(y))[0];
-  const verdict = exact(best) ? 'True' : s.op === '=' && gap(best) <= 0.01 ? 'Mostly True' : 'False';
+  // copied to several decimals, it is one entry of the series: right for its year or wrong, never "close"
+  const copied = s.op === '=' && !s.about && s.digits >= 3 && !exact(best);
+  const same = (v) => Math.abs(v - s.value) <= s.step / 2 + 1e-9;
+  const [near, releases] = copied ? await Promise.all([wbSeries(place.id, best.id, s.year - 10, s.year + 10).catch(() => null), wbReleases(place.id, best.id, s.year).catch(() => [])]) : [null, []];
+  // the figure once was the World Bank's for that very year, and has been revised since
+  const once = releases.filter((r) => same(r.value)).map((r) => r.release);
+  const other = Object.entries(near?.values ?? {}).filter(([y, v]) => !once.length && Number(y) !== s.year && same(v)).map(([y]) => y)
+    .sort((x, y) => Math.abs(x - s.year) - Math.abs(y - s.year))[0];
+  const verdict = exact(best) ? 'True' : other ? 'False' : s.op === '=' && gap(best) <= 0.01 ? 'Mostly True' : 'False';
   // other publishers differ a little from the World Bank: a near miss is only judged when its series is the one meant (offices also count the unemployed differently)
-  if (verdict === 'False' && !s.named && (national || gap(best) < 0.1)) return null;
+  if (verdict === 'False' && !other && !s.named && (national || gap(best) < 0.1)) return null;
   const unit = /\.(?:ZS|ZG)$/.test(best.id) ? '%' : '';
   const said = `${s.op === '>' ? 'above ' : s.op === '<' ? 'below ' : ''}${show(s.value)}${unit}`;
   const lead = verdict === 'True' ? `The claim is true: the figure stated, ${said}, agrees with the World Bank's.`
+    : once.length && verdict === 'Mostly True' ? `The claim gives a figure since revised: ${s.value}${unit} was the World Bank's for ${s.year} in its ${once.length > 1 ? `releases from ${once[0]} to ${once.at(-1)}` : `${once[0]} release`}, and it now gives ${show(best.v)}${unit}.`
+    : other ? `The claim is false: ${s.value}${unit} is the World Bank's figure for ${other}, not ${s.year}. For ${s.year} it gives ${show(best.v)}${unit}.`
     : verdict === 'Mostly True' ? `The claim is close: it states ${said}, and the World Bank gives ${show(best.v)}${unit}.`
       : `The claim is false: it states ${said}, but the World Bank gives ${show(best.v)}${unit}.`;
   const facts = read.map((r) => `World Bank, ${r.name}, ${place.name}, ${s.year}: ${show(r.v)}${unit}${r.updated ? ` (data updated ${r.updated})` : ''}.`).join(' ');

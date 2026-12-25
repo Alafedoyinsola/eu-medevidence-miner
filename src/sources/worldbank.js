@@ -12,6 +12,14 @@ export async function wbCountries() {
   });
 }
 
+/** What earlier releases of the World Bank's indicators gave for one country and year: [{ release, value }], oldest first. */
+export async function wbReleases(country, indicator, year) {
+  return cached(`wba|${country}|${indicator}|${year}`, 7 * 24 * 3600_000, async () => {
+    const r = await getJson('World Bank archive', `${API}/sources/57/country/${country}/series/${indicator}/time/YR${year}/version/all/data?format=json&per_page=400`, { timeoutMs: 9000 });
+    return (r.source?.data ?? []).filter((x) => x.value != null).map((x) => { const v = x.variable.find((y) => y.concept === 'Version'); return { id: v.id, release: v.value, value: x.value }; }).sort((a, b) => a.id.localeCompare(b.id));
+  });
+}
+
 /** { name, values: { year: value } } of one indicator for one country between two years. */
 export async function wbSeries(country, indicator, from, to) {
   return cached(`wb|${country}|${indicator}|${from}|${to}`, 24 * 3600_000, async () => {

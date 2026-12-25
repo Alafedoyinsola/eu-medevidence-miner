@@ -105,3 +105,17 @@ test('a stated figure is compared at the precision written', async () => {
     assert.equal(await v('Modelled unemployment in Agadez, Niger was 9% in 2022.'), null);
   } finally { globalThis.fetch = real; }
 });
+
+test('a figure copied from another year is false, one since revised is mostly true', async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (u) => new Response(JSON.stringify(/sources\/57/.test(String(u))
+    ? { source: { data: [{ value: 70.55512, variable: [{ concept: 'Version', id: '202004', value: '2020 Apr' }] }] } }
+    : /indicator/.test(String(u)) ? [{}, [{ date: '2017', value: 70.12345 }, { date: '2018', value: 70.45678 }].map((x) => ({ ...x, indicator: { value: 'Life expectancy' } }))]
+      : [{}, [{ id: 'AAA', name: 'Niger' }]]));
+  try {
+    const v = (n) => statCheck(`Niger, in 2018, life expectancy at birth = ${n} years.`);
+    assert.equal((await v('70.45678')).verdict, 'True');
+    const wrong = await v('70.12345'); assert.equal(wrong.verdict, 'False'); assert.match(wrong.answer, /for 2017, not 2018/);
+    const old = await v('70.55512'); assert.equal(old.verdict, 'Mostly True'); assert.match(old.answer, /2020 Apr release/);
+  } finally { globalThis.fetch = real; }
+});
