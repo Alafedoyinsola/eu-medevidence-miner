@@ -48,3 +48,28 @@ test('a key word inside another word does not count', async () => {
   assert.deepEqual(pickPapers([p('Bridge loads', 'the current apparent bridge art')], ['bridge', 'rent', 'parent']), []);
   assert.equal(pickPapers([p('Bridge rents', 'pruned bridge rent')], ['bridge', 'rent', 'pruning']).length, 1);
 });
+
+test('an evaluation question is told apart from a plain one, and reads articles before papers', async () => {
+  const { wantsAssessment, citedIn, backgroundAnswer } = await import('../src/intents/background.js');
+  assert.ok(wantsAssessment('Evaluate the Basel III liquidity coverage ratio (LCR) requirements.'));
+  assert.ok(wantsAssessment('What are the strengths and weaknesses of carbon taxes?'));
+  assert.ok(!wantsAssessment('What is the significance of the Magna Carta?'));
+  assert.deepEqual([...citedIn('A [2]. B [1][2].')], [2, 1]);
+
+  const real = globalThis.fetch;
+  const asked = [];
+  const inverted = Object.fromEntries('Tidal barrage flood protection performance measured across eleven estuaries shows fewer inundation events alongside higher maintenance spending and altered sediment'.split(' ').map((w, k) => [w, [k]]));
+  globalThis.fetch = async (u) => {
+    const url = String(u?.url ?? u); asked.push(new URL(url).hostname);
+    const body = /openalex/.test(url)
+      ? { results: [{ id: 'https://openalex.org/W1', title: 'Tidal barrage flood protection', publication_year: 2020, doi: 'https://doi.org/10.1/x', abstract_inverted_index: inverted }] }
+      : { query: { search: [] } };
+    return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const r = await backgroundAnswer('Evaluate tidal barrage flood protection.');
+    assert.match(r.text, /Tidal barrage flood protection/);
+    assert.equal(r.papers, 1);
+    assert.ok(!asked.some((h) => /arxiv/.test(h)));
+  } finally { globalThis.fetch = real; }
+});

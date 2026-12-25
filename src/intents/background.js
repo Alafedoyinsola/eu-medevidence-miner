@@ -12,6 +12,15 @@ Write 2 to 4 plain sentences (5 to 7 when a synthesis, review or comparison is a
 If the passages do not answer the question, say exactly what they do and do not establish. No outside facts.
 Reply as JSON: {"answer": "..."}`;
 
+// "Evaluate the ... requirements" asks for a judgement, not only for what the thing is
+const EVALUATE = /^\s*(?:please\s+)?(?:(?:can|could)\s+you\s+)?(?:critically\s+)?(?:evaluate|assess|appraise|critique|analy[sz]e|examine)\b|\b(?:strengths|weaknesses|limitations|advantages|disadvantages|pros and cons|effectiveness)\b/i;
+export const wantsAssessment = (q) => EVALUATE.test(q);
+const ASSESS = `
+This question asks for an evaluation. Write 5 to 8 sentences: first what each named item is or requires, with its numbers and how it is worked out; then its purpose; then what the passages report about its effects, benefits, costs and limits, naming the setting of each study (country, years, sample). If the passages disagree, say so. End with a one-sentence overall judgement that follows from the cited passages. Leave out passages that are not about the question.`;
+
+/** The numbers of the passages an answer cites. */
+export const citedIn = (answer) => new Set([...answer.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
+
 /** Check a model answer: it must cite, and only passages that exist. */
 export function groundedAnswer(text, n) {
   let answer;
@@ -65,8 +74,9 @@ export function pickPapers(found, ws) {
  * collects the sources that failed, so an answer never passes a failed search off as an empty one.
  */
 async function papersFor(question, unread) {
-  if (!RESEARCHY.test(question)) return [];
-  const found = await arxivFor(question).catch((err) => { console.error(`arXiv failed: ${err.message}`); unread.push('arXiv'); return []; });
+  const assess = wantsAssessment(question);
+  if (!RESEARCHY.test(question) && !assess) return [];
+  const found = !RESEARCHY.test(question) ? [] : await arxivFor(question).catch((err) => { console.error(`arXiv failed: ${err.message}`); unread.push('arXiv'); return []; });
   if (found.length) return found;
   const key = [...new Set(low(keyWords(question)).match(/[\p{L}\p{N}-]{4,}/gu) ?? [])].filter((w) => !VAGUE.test(w));
   if (key.length < 2) return [];
@@ -102,6 +112,8 @@ async function passages(question, unread) {
   ]);
   // with papers in hand, an article that never mentions the technical name is about something else
   const kept = papers.length && names.length ? wiki.filter((e) => names.some((n) => low(`${e.title} ${e.text}`).includes(low(n)))) : wiki;
+  // an evaluation needs both: what the thing is (articles) and what studies found about it (papers)
+  if (wantsAssessment(question)) return [...kept.slice(0, 3), ...papers.slice(0, 4)];
   return [...papers, ...kept].slice(0, 6);
 }
 
@@ -112,12 +124,15 @@ export async function backgroundAnswer(question, unread = []) {
   const docs = ev.map((e, k) => `[${k + 1}] ${e.title}\n${e.text}`).join('\n\n');
   let answer = null;
   if (llmEnabled()) {
-    answer = await chat([{ role: 'system', content: SYSTEM }, { role: 'user', content: `Question: ${question}\n\n${docs}` }], { maxTokens: 1500, timeoutMs: 15000 })
+    answer = await chat([{ role: 'system', content: SYSTEM + (wantsAssessment(question) ? ASSESS : '') }, { role: 'user', content: `Question: ${question}\n\n${docs}` }], { maxTokens: wantsAssessment(question) ? 2500 : 1500, timeoutMs: 15000 })
       .then((t) => groundedAnswer(t, ev.length)).catch(() => null);
   }
-  const refs = ev.map((e, k) => `[${k + 1}] ${e.title.replace(/^Wikipedia: /, '')} (${e.url})`).join('; ');
+  // only what the answer rests on is listed as a source
+  const cited = answer ? citedIn(answer) : null;
+  const used = ev.map((e, k) => ({ e, k: k + 1 })).filter((x) => !cited || cited.has(x.k));
+  const refs = used.map(({ e, k }) => `[${k}] ${e.title.replace(/^Wikipedia: /, '')} (${e.url})`).join('; ');
   const text = answer
     ? `${answer} Sources: ${refs}. (Answer written by a language model, ${llmModel()}, from these passages, which this service fetched itself.)`
     : `From ${ev[0].paper ? ev[0].title.split(' ')[0] : 'Wikipedia'}: ${ev.slice(0, 2).map((e, k) => `[${k + 1}] ${e.title.replace(/^Wikipedia: /, '')}: ${clip(e.text, 500)}`).join(' ')} Sources: ${refs}.`;
-  return { text, sources: ev.map((e) => e.url), modelWritten: Boolean(answer), papers: ev.filter((e) => e.paper).length };
+  return { text, sources: used.map(({ e }) => e.url), modelWritten: Boolean(answer), papers: used.filter(({ e }) => e.paper).length };
 }
