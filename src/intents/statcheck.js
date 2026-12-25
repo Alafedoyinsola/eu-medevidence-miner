@@ -1,5 +1,6 @@
 // Claims that a national figure rose or fell between two years ("Zambia, 2004 to 2010: the renewable
-// share of final energy consumption rose"), checked against the World Bank's yearly series.
+// share of final energy consumption rose"), or was a stated value in one year, checked against the
+// World Bank's yearly series.
 import { clip } from '../http.js';
 import { wbCountries, wbSeries } from '../sources/worldbank.js';
 
@@ -71,10 +72,83 @@ async function countriesIn(claim) {
 
 const show = (v) => (Math.abs(v) >= 1000 ? Math.round(v).toLocaleString('en-US') : String(Number(v.toFixed(2))));
 
+const MONTHS = /\b(?:january|february|march|april|june|july|august|september|october|november|december|month\w*|quarter\w*|Q[1-4]|weekly|daily)\b/i;
+const MORE = /\b(?:more than|over|above|exceed\w*|higher than|greater than)\b/i;
+const LESS = /\b(?:less than|under|below|lower than|fewer than)\b/i;
+const NAMED = /\bworld bank|\bmodell?ed\b|\bILO\b|\bWDI\b/i;
+
+/** { indicator, year, value, step, op, about, named } from a claim that gives one figure for one year, or null. */
+export function valueClaim(claim) {
+  const text = claim.replace(/\b\d{4}-\d{2}-\d{2}\b/g, ' ');
+  const years = [...new Set(text.match(/\b(?:19[6-9]\d|20[0-4]\d)\b/g) ?? [])];
+  if (years.length !== 1) return null;
+  const hit = INDICATORS.find(([re]) => re.test(text));
+  if (!hit || hit[2]?.test(text) || MONTHS.test(text) || /\b(?:PPP|core|food|forecast\w*|project\w*|expected)\b/i.test(text)) return null;
+  // what is counted, not the figure: "per 1,000 live births", "under-5", "ages 15-24"
+  let rest = text.replace(/\b(?:19[6-9]\d|20[0-4]\d)\b/g, ' ')
+    .replace(/\bper [\d,]+/gi, ' ').replace(/\bunder[- ]?(?:5|five)s?\b/gi, ' ')
+    .replace(/\b(?:aged?|ages)\s+\d+\s*(?:[-–]|to)\s*\d+|\b15\+|\b15[-–]24\b/gi, ' ');
+  const more = MORE.test(rest); const less = LESS.test(rest);
+  rest = rest.replace(new RegExp(MORE.source, 'gi'), ' ').replace(new RegExp(LESS.source, 'gi'), ' ');
+  // a change, a peak, a negation or a comparison is another claim than "it was X"
+  if ((more && less) || UP.test(rest) || DOWN.test(rest)) return null;
+  if (/\b(?:not|never|no|isn.t|wasn.t|reached|peak\w*|hit|record|highest|lowest|average\w*|between|doubl\w+|than|nearest|at least|at most|up to)\b/i.test(rest)) return null;
+  const nums = [...rest.matchAll(/(?<![\w.,])([-−]?)(\d[\d,]*(?:\.\d+)?)\s*(thousand|million|billion|bn|m)?\b/gi)];
+  if (nums.length !== 1) return null;
+  const [, sign, digits, unit] = nums[0];
+  const size = { thousand: 1e3, million: 1e6, m: 1e6, billion: 1e9, bn: 1e9 }[unit?.toLowerCase()] ?? 1;
+  const percent = /\.(?:ZS|ZG)$/.test(hit[1]);
+  if (percent ? size !== 1 : /%|per ?cent/i.test(rest)) return null;
+  const plain = digits.replace(/,/g, '');
+  const value = Number(plain) * size * (sign ? -1 : 1);
+  // the last digit written: 2.87 -> 0.01, "28 million" -> a million, 15,000 -> 1,000
+  const step = plain.includes('.') ? 10 ** -plain.split('.')[1].length : 10 ** (/,/.test(digits) ? plain.match(/0*$/)[0].length : 0);
+  return { indicator: hit[1], year: Number(years[0]), value, step: step * size, op: more ? '>' : less ? '<' : '=', about: /\b(?:about|around|approximately|roughly|nearly|almost|some|circa|close to)\b|~/i.test(rest), named: NAMED.test(text) };
+}
+
+// a part of the country, or a place inside it: the national figure does not answer the claim
+const PART = /\b(?:rural|city|province|provincial|region\w*|district|county|capital|northern|southern|eastern|western)\b/i;
+const COMMON = /^(?:the|in|a|an|at|by|as|for|from|of|is|was|were|did|does|it|its|and|according|claim|fact|verify|check|true|false|student|report|data|world|bank|bank.s|ilo|wdi|un|gdp|us|usd|r&d|total|national|modell?ed|estimates?|estimated|rate|share|annual|year|people|percent|gini|index|development|indicators?|real|per|capita|life|expectancy|births?|mortality|infant|maternal|child|fertility|youth|unemployment|labou?r|force|participation|renewable|energy|electricity|access|internet|users?|population|growth|inflation|forest|area|land|agricultural|urban|consumer|prices?|exports?|imports?|remittances|foreign|direct|investment|health|military|expenditure|spending)$/i;
+
+async function valueCheck(claim) {
+  const s = valueClaim(claim);
+  if (!s) return null;
+  const places = await countriesIn(claim);
+  if (places.length !== 1) return null;
+  const [place] = places;
+  const left = claim.toLowerCase();
+  const kept = new Set();
+  for (const n of place.names) if (left.includes(n)) for (const w of n.split(/[\s,]+/)) kept.add(w);
+  const strange = (claim.match(/\b\p{Lu}[\p{L}&'’]*/gu) ?? []).map((w) => w.replace(/['’]s$/, '')).filter((w) => !COMMON.test(w) && !kept.has(w.toLowerCase()));
+  if (strange.length || PART.test(left.replace(place.names.find((n) => left.includes(n)) ?? '', ' '))) return null;
+  // unemployment has two series: the ILO's modelled one and the country's own
+  const national = s.indicator === 'SL.UEM.TOTL.ZS' ? 'SL.UEM.TOTL.NE.ZS' : null;
+  const ids = !national ? [s.indicator] : /national estimate/i.test(claim) ? [national] : /modell?ed|\bILO\b/i.test(claim) ? [s.indicator] : [s.indicator, national];
+  const read = (await Promise.all(ids.map(async (id) => ({ id, ...(await wbSeries(place.id, id, s.year, s.year)) })))).map((r) => ({ ...r, v: r.values[s.year] })).filter((r) => r.v != null);
+  if (!read.length) return null;
+  const gap = (r) => Math.abs(r.v - s.value) / Math.max(Math.abs(r.v), 1e-9);
+  const exact = (r) => (s.op === '>' ? r.v > s.value : s.op === '<' ? r.v < s.value : Math.abs(r.v - s.value) <= s.step / 2 + 1e-9 || (s.about && gap(r) <= 0.05));
+  const best = read.find(exact) ?? [...read].sort((x, y) => gap(x) - gap(y))[0];
+  const verdict = exact(best) ? 'True' : s.op === '=' && gap(best) <= 0.01 ? 'Mostly True' : 'False';
+  // other publishers differ a little from the World Bank: a near miss is only judged when its series is the one meant (offices also count the unemployed differently)
+  if (verdict === 'False' && !s.named && (national || gap(best) < 0.1)) return null;
+  const unit = /\.(?:ZS|ZG)$/.test(best.id) ? '%' : '';
+  const said = `${s.op === '>' ? 'above ' : s.op === '<' ? 'below ' : ''}${show(s.value)}${unit}`;
+  const lead = verdict === 'True' ? `The claim is true: the figure stated, ${said}, agrees with the World Bank's.`
+    : verdict === 'Mostly True' ? `The claim is close: it states ${said}, and the World Bank gives ${show(best.v)}${unit}.`
+      : `The claim is false: it states ${said}, but the World Bank gives ${show(best.v)}${unit}.`;
+  const facts = read.map((r) => `World Bank, ${r.name}, ${place.name}, ${s.year}: ${show(r.v)}${unit}${r.updated ? ` (data updated ${r.updated})` : ''}.`).join(' ');
+  const reasoning = `${lead} ${facts}`;
+  return {
+    claim, verdict, brief: clip(`${verdict}: ${place.name} ${s.year}: ${show(best.v)}${unit}, claim says ${said}`, 80), answer: `${verdict}. ${reasoning}`, reasoning,
+    sources: read.flatMap((r) => [`https://data.worldbank.org/indicator/${r.id}?locations=${place.id}`, `https://api.worldbank.org/v2/country/${place.id}/indicator/${r.id}?format=json&date=${s.year}`]), noRewrite: true,
+  };
+}
+
 /** A verdict on a rise or fall; an Unverified answer carrying the figures when more is claimed; or null. */
 export async function statCheck(claim) {
   const s = statClaim(claim);
-  if (!s) return null;
+  if (!s) return valueCheck(claim);
   const places = await countriesIn(claim);
   if (places.length !== 1) return null;
   const [place] = places;

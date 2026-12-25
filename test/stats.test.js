@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { namesNoCondition } from '../src/intents/registercounts.js';
-import { statCheck, statClaim } from '../src/intents/statcheck.js';
+import { statCheck, statClaim, valueClaim } from '../src/intents/statcheck.js';
 import { parseTrialQuestion } from '../src/parse.js';
 
 test('a rise or fall in a national figure is read from a claim', () => {
@@ -79,4 +79,29 @@ test('the names in a question are read without its instruction word', async () =
   assert.deepEqual(namesIn(q), ['Royal Observatory of Belgium', 'Maunder Minimum']);
   assert.equal(keyWords(q), 'Royal Observatory Belgium sunspot records Maunder Minimum');
   assert.deepEqual(namesIn('How do tides work?'), []);
+});
+
+test('a figure stated for one year is read from a claim', () => {
+  const c = valueClaim('Kenya / modelled unemployment rate of the labour force / 2019: a student wrote 7.25%.');
+  assert.equal(c.indicator, 'SL.UEM.TOTL.ZS'); assert.equal(c.year, 2019); assert.equal(c.value, 7.25); assert.equal(c.op, '='); assert.ok(c.named);
+  assert.equal(valueClaim('Infant mortality in Peru was 11 per 1,000 live births in 2019.').value, 11);
+  assert.equal(valueClaim('GDP growth in Brazil was -3.3% in 2020.').value, -3.3);
+  assert.equal(valueClaim('The population of Kenya was over 50 million in 2020.').op, '>');
+  // a peak, a month, a change or a negation is another claim
+  for (const t of ['Inflation in Peru reached 9.1% in 2022.', 'Inflation in Peru was 9.1% in June 2022.', 'Unemployment in Peru fell by 2% in 2022.', 'Unemployment in Peru was not 2% in 2022.', 'Unemployment in Peru was 2% in 2022 and 3% in 2023.']) assert.equal(valueClaim(t), null, t);
+});
+
+test('a stated figure is compared at the precision written', async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (u) => new Response(JSON.stringify(/indicator/.test(String(u))
+    ? [{ lastupdated: '2026-01-01' }, [{ date: '2022', value: 3.646, indicator: { value: 'Unemployment (modeled ILO estimate)' } }]]
+    : [{}, [{ id: 'AAA', name: 'Niger' }, { id: 'BBB', name: 'Nigeria' }]]));
+  try {
+    const v = async (t) => (await statCheck(t))?.verdict ?? null;
+    assert.equal(await v('Niger, modelled unemployment rate, 2022: 2.87%.'), 'False');
+    assert.equal(await v('Niger, modelled unemployment rate, 2022: 3.65%.'), 'True');
+    assert.equal(await v('Niger, modelled unemployment rate, 2022: 3.6%.'), 'True');
+    assert.equal(await v('Unemployment in Niger was 5.3% in 2022.'), null); // may be the national office's own count
+    assert.equal(await v('Modelled unemployment in Agadez, Niger was 9% in 2022.'), null);
+  } finally { globalThis.fetch = real; }
 });
