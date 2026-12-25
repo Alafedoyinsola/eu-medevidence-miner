@@ -20,10 +20,10 @@ const ASSESS = `
 This question asks for an evaluation. Write 5 to 8 sentences: first what each named item is or requires, with its numbers and how it is worked out; then its purpose; then what the passages report about its effects, benefits, costs and limits, naming the setting of each study (country, years, sample). If the passages disagree, say so. End with a one-sentence overall judgement that follows from the cited passages. Leave out passages that are not about the question. Write about the subject, never about "the passages" or what they note; if no study findings are given, say so in one short sentence.`;
 
 // "Provide a comprehensive research synthesis on X" asks for the state of a field
-const SYNTHESIS = /\b(?:synthesi[sz]e?|synthesis|(?:literature|research|systematic|comprehensive|critical)\s+(?:review|overview|survey|summary|analysis)|state[- ]of[- ]the[- ]art)\b/i;
+const SYNTHESIS = /^\s*(?:please\s+)?(?:investigate|explore|survey)\b|\b(?:synthesi[sz]e?|synthesis|(?:literature|research|systematic|comprehensive|critical)\s+(?:review|overview|survey|summary|analysis)|state[- ]of[- ]the[- ]art)\b/i;
 export const wantsSynthesis = (q) => SYNTHESIS.test(q);
 const SYNTH = `
-This question asks for a research synthesis. Write 7 to 10 sentences: open with the overall picture; then the main named items of the kind the question asks for (standards by their number and issuing body, methods, systems, theories) and what each one covers, before anything narrower; then how the passages group or compare them; then where they disagree or what is still unsolved; end with one sentence on what this evidence can and cannot show. Combine passages rather than going through them one by one, and give a paper on a single narrow application at most a clause. Say so when a passage is a preprint or a proposal and not an adopted standard or established result. Write about the subject, never about "the passages".`;
+This question asks for a research synthesis. Write 7 to 10 sentences: open with the overall picture; then the main named items of the kind the question asks for (standards by their number and issuing body, methods, systems, theories) and what each one covers, before anything narrower; then how the passages group or compare them; then where they disagree or what is still unsolved; end with one sentence on what this evidence can and cannot show. Combine passages rather than going through them one by one, and give a paper on a single narrow application at most a clause. Say so when a passage is a preprint or a proposal and not an adopted standard or established result. If no passage covers the exact combination asked about, explain what is established on each of its parts, with the names of the systems, proofs and results, and say in one closing sentence what is not shown. Write about the subject, never about "the passages".`;
 
 /** The numbers of the passages an answer cites. */
 export const citedIn = (answer) => new Set([...splitCites(answer).matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
@@ -91,7 +91,7 @@ async function papersFor(question, unread) {
   const key = [...new Set(low(keyWords(question)).match(/[\p{L}\p{N}-]{4,}/gu) ?? [])].filter((w) => !VAGUE.test(w) && !ASIDE.test(w));
   const preprints = () => (!RESEARCHY.test(question) ? [] : arxivFor(question).catch((err) => { console.error(`arXiv failed: ${err.message}`); unread.push('arXiv'); return []; }));
   // a synthesis covers a field: adopted standards and journal papers as well as preprints
-  if (wantsSynthesis(question)) {
+  if (wantsSynthesis(question) && (!technicalNames(question).length || /\bstandards?\b/i.test(question))) {
     const [pre, pub, std] = await Promise.all([preprints(), publishedFor(key, unread), standardsFor(question, key)]);
     return interleave(interleave(pub, pre).slice(0, std.length ? 5 : 7).concat(std), []);
   }
@@ -106,7 +106,7 @@ async function papersFor(question, unread) {
   if (name && !assess) {
     const others = key.filter((w) => w !== low(name) && !/^[a-z]{1,5}$/.test(w)).slice(0, 3);
     const [pre, pub] = await Promise.all([preprints(), others.length ? publishedFor([low(name), ...others], unread) : []]);
-    return interleave(pub, pre).slice(0, 6);
+    return interleave(pub, pre).slice(0, 7);
   }
   const found = await preprints();
   return found.length ? found : publishedFor(key, unread);
@@ -157,7 +157,7 @@ async function arxivFor(question) {
   if (!found.length && others.length) found = await arxivPapers(terms);
   return found.map((p) => ({ p, n: ws.filter((w) => has(p, w)).length + terms.filter((w) => low(p.title).includes(low(w))).length * 2 }))
     .filter(({ p }) => terms.every((w) => has(p, w)))
-    .sort((a, b) => b.n - a.n).slice(0, 3)
+    .sort((a, b) => b.n - a.n).slice(0, wantsSynthesis(question) ? 5 : 3)
     .map(({ p }) => asPassage(p));
 }
 
