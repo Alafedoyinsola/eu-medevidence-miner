@@ -131,3 +131,22 @@ test('a synthesis on standards names the issued ones, from their Crossref record
     assert.deepEqual(r.sources, ['https://doi.org/10.1/a']);
   } finally { globalThis.fetch = real; }
 });
+
+test('an answer without citations is asked for once more rather than replaced by quotations', async () => {
+  const { backgroundAnswer } = await import('../src/intents/background.js');
+  const real = globalThis.fetch; const env = { ...process.env };
+  Object.assign(process.env, { LLM_API_KEY: 'k', LLM_MODEL: 'retry/model', LLM_BASE_URL: 'https://llm.test/v1' });
+  delete process.env.LLM2_API_KEY;
+  let n = 0;
+  globalThis.fetch = async (u) => {
+    if (!String(u).includes('llm.test')) return new Response('{}', { status: 404 });
+    n++;
+    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ answer: n === 1 ? 'Gourd kilns fire evenly at low heat, it is said.' : 'Gourd kilns fire evenly at low heat [1].' }) } }] }));
+  };
+  try {
+    const r = await backgroundAnswer('Investigate gourd kilns.', [], [{ title: 'Paper: gourd kilns', url: 'https://x.test/1', text: 'Gourd kilns fire evenly at low heat.', paper: true }]);
+    assert.equal(n, 2);
+    assert.ok(r.modelWritten);
+    assert.match(r.text, /low heat \[1\]/);
+  } finally { globalThis.fetch = real; for (const k of ['LLM_API_KEY', 'LLM_MODEL', 'LLM_BASE_URL', 'LLM2_API_KEY']) { if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k]; } }
+});

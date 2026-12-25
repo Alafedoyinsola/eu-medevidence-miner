@@ -47,7 +47,7 @@ export const keyWords = (q) => subjectOf(q).replace(/^\s*(?:please\s+)?(?:compar
 
 /** Technical names (zkEVM, BERT, GPT-4): words with a capital after the first letter. */
 export const technicalNames = (q) => [...new Set((subjectOf(q).match(/[\p{L}\p{N}][\p{L}\p{N}-]*/gu) ?? []).filter((w) => w.length > 2 && /\p{L}.*\p{Lu}/u.test(w) && /^[\p{L}\p{N}-]+$/u.test(w)))].slice(0, 3);
-const RESEARCHY = /\b(?:research|papers?|literature|state[- ]of[- ]the[- ]art|benchmarks?|algorithms?|preprints?|arxiv|synthesis)\b/i;
+const RESEARCHY = /^\s*(?:please\s+)?(?:investigate|explore|examine|study|survey|discuss)\b|\b(?:formal (?:verification|semantics|methods?|proofs?)|research|papers?|literature|state[- ]of[- ]the[- ]art|benchmarks?|algorithms?|preprints?|arxiv|synthesis)\b/i;
 // explaining, comparing or tracing causes: papers add to what an encyclopedia article says
 const EXPLAINS = /\b(?:causes?|consequences?|impacts?|effects?|compar\w+|versus|vs|how (?:do|does|is|are)|why|explain|mechanisms?|measure\w*)\b/i;
 const low = (s) => s.toLowerCase();
@@ -58,7 +58,7 @@ const has = (p, w) => wordRe(w).test(`${p.title} ${p.abstract}`);
 // say little about what a paper is on
 const VAGUE = /^(?:models?|systems?|approach(?:es)?|frameworks?|techniques?|strateg(?:y|ies)|mechanisms?|based|using|analysis|study|studies|design|performance|applications?|challenges?|solutions?|impacts?|effects?|different|their)$/;
 // what is asked of a subject, or where: a paper sharing only these is about something else
-const ASIDE = /^(?:main|major|causes?|consequences?|effectiveness|reduc\w+|improv\w+|scientists?|researchers?|measure\w*|classif\w+|explain|compar\w+|european|union|united|states|kingdom|countries|world|global|does|really|important)$/;
+const ASIDE = /^(?:investigat\w*|explor\w+|examin\w*|discuss\w*|survey|role|main|major|causes?|consequences?|effectiveness|reduc\w+|improv\w+|scientists?|researchers?|measure\w*|classif\w+|explain|compar\w+|european|union|united|states|kingdom|countries|world|global|does|really|important)$/;
 const asPassage = (p) => ({ title: `${p.via ?? 'arXiv'} ${p.year}: ${p.title}`, url: p.url, text: clip(p.abstract, 1800), paper: true });
 
 /**
@@ -100,6 +100,13 @@ async function papersFor(question, unread) {
   if (!technicalNames(question).length && !assess) {
     const [pre, pub] = await Promise.all([preprints(), publishedFor(key, unread)]);
     return interleave(pub, pre).slice(0, 5);
+  }
+  // a named technology: journals and conferences searched by its name and what is asked of it
+  const [name] = technicalNames(question);
+  if (name && !assess) {
+    const others = key.filter((w) => w !== low(name) && !/^[a-z]{1,5}$/.test(w)).slice(0, 3);
+    const [pre, pub] = await Promise.all([preprints(), others.length ? publishedFor([low(name), ...others], unread) : []]);
+    return interleave(pub, pre).slice(0, 6);
   }
   const found = await preprints();
   return found.length ? found : publishedFor(key, unread);
@@ -156,13 +163,16 @@ async function arxivFor(question) {
 
 async function passages(question, unread, given = []) {
   const names = technicalNames(question);
-  const [found, wiki] = await Promise.all([
+  const [found, about, wiki] = await Promise.all([
     papersFor(question, unread).catch(() => []),
+    // the article on the named technology itself, which a search on all the key words can miss
+    names.length ? wikipediaEvidence(names[0], { query: names[0] }).then((all) => all.filter((e) => low(e.title) === `wikipedia: ${low(names[0])}`)).catch(() => []) : [],
     wikipediaEvidence(question, { query: keyWords(question) }).catch((err) => { console.error(`Wikipedia failed: ${err.message}`); unread.push('Wikipedia'); return []; }),
   ]);
   const papers = given.length ? interleave(given, found).slice(0, 5) : found;
   // with papers in hand, an article that never mentions the technical name is about something else
-  const kept = papers.length && names.length ? wiki.filter((e) => names.some((n) => low(`${e.title} ${e.text}`).includes(low(n)))) : wiki;
+  const every = [...about, ...wiki.filter((e) => !about.some((x) => x.url === e.url))];
+  const kept = papers.length && names.length ? every.filter((e) => names.some((n) => low(`${e.title} ${e.text}`).includes(low(n)))) : every;
   // an evaluation needs both: what the thing is (articles) and what studies found about it (papers)
   if (wantsAssessment(question)) return [...kept.slice(0, 3), ...papers.slice(0, 4)];
   if (wantsSynthesis(question) && papers.length >= 3) return [...papers, ...kept.slice(0, 1)];
@@ -177,8 +187,19 @@ export async function backgroundAnswer(question, unread = [], given = []) {
   const docs = ev.map((e, k) => `[${k + 1}] ${e.title}\n${e.text}`).join('\n\n');
   let answer = null;
   if (llmEnabled()) {
-    answer = await chat([{ role: 'system', content: SYSTEM + (wantsAssessment(question) ? ASSESS : wantsSynthesis(question) ? SYNTH : '') }, { role: 'user', content: `Question: ${question}\n\n${docs}` }], { maxTokens: wantsAssessment(question) || wantsSynthesis(question) ? 3000 : 1500, timeoutMs: 15000 })
-      .then((t) => groundedAnswer(t, ev.length)).catch(() => null);
+    const long = wantsAssessment(question) || wantsSynthesis(question);
+    const messages = [{ role: 'system', content: SYSTEM + (wantsAssessment(question) ? ASSESS : wantsSynthesis(question) ? SYNTH : '') }, { role: 'user', content: `Question: ${question}\n\n${docs}` }];
+    const t0 = Date.now();
+    const ask = (m, timeoutMs) => chat(m, { maxTokens: long ? 3000 : 1500, timeoutMs }).catch((err) => { console.error(`background answer failed: ${err.message}`); return null; });
+    const text = await ask(messages, 15000);
+    answer = text && groundedAnswer(text, ev.length);
+    // a reply without usable citations is asked for once more, as bare quotations answer nothing
+    if (text && !answer) {
+      console.error(`background answer rejected: ${clip(text.replace(/\s+/g, ' '), 200)}`);
+      const left = 18000 - (Date.now() - t0);
+      const again = left > 4000 ? await ask([...messages, { role: 'assistant', content: text }, { role: 'user', content: `That reply cannot be used. Reply again as JSON {"answer": "..."} in under 3000 characters, with a passage number from [1] to [${ev.length}] after every fact, also when saying what the passages do not cover.` }], left) : null;
+      answer = again && groundedAnswer(again, ev.length);
+    }
   }
   // only what the answer rests on is listed as a source
   const cited = answer ? citedIn(answer) : null;
