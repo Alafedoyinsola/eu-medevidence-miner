@@ -4,7 +4,7 @@
 // writes the verdict; it never fetches anything, and a verdict it cannot ground is labelled as such.
 import { cached, clip } from '../http.js';
 import { chat, llmModel } from '../sources/llm.js';
-import { articleText, search, titleFor } from '../sources/wikipedia.js';
+import { articleTables, articleText, search, titleFor } from '../sources/wikipedia.js';
 
 /** Grouped citations one by one: "[1, 2, 6]" and "[2-4]" become "[1][2][6]" and "[2][3][4]". */
 export const splitCites = (text) => String(text).replace(/\[(\d{1,2}(?:\s*[,;\u2013-]\s*\d{1,2})+)\]/g, (_, g) => g.split(/\s*[,;]\s*/).flatMap((x) => {
@@ -30,6 +30,20 @@ const TASK = /^\s*(?:please\s+)?(?:analy[sz]e|compare|assess|evaluate|examine|ex
 /** The names a question is about, without its instruction word or a bracketed abbreviation. */
 export const namesIn = (q) => [...new Set(q.replace(TASK, '').replace(/\s*\([A-Z][A-Z\d-]+\)/g, '').match(/\b[A-Z][\p{L}\d'’-]+(?:\s+(?:(?:of|the|de|van|von|da|and|&)\s+)*[A-Z][\p{L}\d'’-]+)+/gu) ?? [])];
 
+/** The table rows closest to the claim, under their table's opening rows (its caption and headings). */
+export function tableEvidence(tables, claim, max = 900) {
+  const cw = new Set(words(claim));
+  // figures count too, short ones included ("Level 4", "8 kV")
+  const nums = new Set(claim.match(/\d+(?:\.\d+)?/g) ?? []);
+  const score = (r) => new Set(words(r).filter((w) => cw.has(w) && !/^\d/.test(w))).size + new Set((r.match(/\d+(?:\.\d+)?/g) ?? []).filter((n) => nums.has(n))).size;
+  const best = tables.map((rows) => {
+    const body = rows.slice(3).map((r, i) => ({ r, i, n: score(r) }));
+    const top = body.filter((x) => x.n).sort((a, b) => b.n - a.n || a.i - b.i).slice(0, 5).sort((a, b) => a.i - b.i);
+    return { n: score(rows.slice(0, 3).join(' ')) + Math.max(0, ...top.map((x) => x.n)), rows: [...rows.slice(0, 3), ...top.map((x) => x.r)] };
+  }).filter((t) => t.n >= 2).sort((a, b) => b.n - a.n)[0];
+  return best ? clip(`Table: ${best.rows.map((r) => clip(r, 220)).join(' ; ')}`, max) : '';
+}
+
 /** Up to four on-topic Wikipedia passages: each article's opening and its sentences closest to the claim. */
 export async function wikipediaEvidence(claim, { query } = {}) {
   const caps = (claim.match(/\b[A-Z][\p{L}\d'’-]+(?:\s+(?:of|the|de|van|von|da|and|&)?\s*[A-Z][\p{L}\d'’-]+)*/gu) ?? []).filter((n, i) => i > 0 || n.split(/\s+/).length > 1);
@@ -47,10 +61,14 @@ export async function wikipediaEvidence(claim, { query } = {}) {
     })()
     : [...new Set([...named.filter(Boolean), ...(await search(claim, 3))])].slice(0, 4);
   const arts = (await Promise.all(titles.map((t) => articleText(t).catch(() => null)))).filter(Boolean);
+  // a claim with figures about something named in it: the article's tables may be the only place that states them
+  const said = ` ${words(claim).join(' ')} `;
+  const tables = await Promise.all(arts.map((a) => (/\d/.test(claim) && said.includes(` ${words(a.title.replace(/\s*\(.*\)$/, '')).join(' ')} `)
+    ? articleTables(a.title).then((t) => tableEvidence(t, claim)).catch(() => '') : '')));
   const cw = new Set(words(claim));
   // a comparison ("taller than") is settled by each subject's measurement, whose sentences use other words
   for (const [re, extra] of DIMENSIONS) if (re.test(claim)) extra.forEach((w) => cw.add(w));
-  return arts.map((a) => {
+  return arts.map((a, k) => {
     const paras = a.text.split('\n').map((p) => p.trim()).filter((p) => p.length > 40);
     const lead = clip(paras.slice(0, 2).join(' '), 900);
     const scored = sentences(paras.slice(2).join(' '))
@@ -60,14 +78,14 @@ export async function wikipediaEvidence(claim, { query } = {}) {
       .sort((x, y) => y.n - x.n)
       .slice(0, 4)
       .map((x) => x.s);
-    return { title: `Wikipedia: ${a.title}`, url: a.url, text: clip([lead, ...scored].join(' … '), 1800) };
+    return { title: `Wikipedia: ${a.title}`, url: a.url, text: [clip([lead, ...scored].join(' … '), 1800), tables[k]].filter(Boolean).join('\n') };
   }).filter((e) => e.text.length > 60);
 }
 
 const SYSTEM = `You are a careful fact-checker. You judge one claim using the numbered evidence passages you are given.
 Rules:
 - Base the verdict on the evidence. Cite the passages you rely on as [1], [2] and so on.
-- If the evidence does not address the claim but the claim concerns a widely documented, stable fact you are certain of, you may still judge it; then set "basis" to "general knowledge" and say so.
+- If the evidence does not address the claim but the claim concerns a widely documented, stable fact you are certain of (including the published values of a technical standard, a unit or a physical constant), you may still judge it; then set "basis" to "general knowledge" and say so.
 - If neither the evidence nor certain general knowledge settles it (opinions, predictions, private or very recent events, vague text that is not a claim), answer "Unverified".
 - Verdicts: True (accurate), Mostly True (accurate apart from a minor detail), Mixed (parts true, parts false), Misleading (literally true but gives a false impression), Mostly False (contains a true element but is wrong on its main point), False (wrong), Unverified.
 - For a compound claim, every part must hold for True.

@@ -128,3 +128,16 @@ test('a model that hangs leaves time for the next one', async () => {
     for (const k of ['LLM_API_KEY', 'LLM_MODEL', 'LLM_BASE_URL', 'LLM2_API_KEY', 'LLM2_MODEL']) delete process.env[k];
   }
 });
+
+test('a standard\'s levels are read from the article\'s table', async () => {
+  const { tablesIn } = await import('../src/sources/wikipedia.js');
+  const { tableEvidence } = await import('../src/intents/llmverdict.js');
+  const html = '<table class="wikitable"><tbody><tr><th colspan="3">Test levels<sup>[1]</sup></th></tr><tr><td></td><td>Contact discharge</td><td>Air discharge</td></tr><tr><td>Level</td><td>Voltage</td><td>Voltage</td></tr><tr><td>1</td><td>&#177;2&nbsp;kV</td><td>±2 kV</td></tr><tr><td>4</td><td>±8 kV</td><td>±15 kV</td></tr></tbody></table><table class="navbox"><tr><td>x</td></tr><tr><td>y</td></tr></table>';
+  const t = tablesIn(html);
+  assert.equal(t.length, 1);
+  assert.equal(t[0][3], '1 | ±2 kV | ±2 kV');
+  const ev = tableEvidence(t, 'Level 4 contact discharge is 8 kV and air discharge is 15 kV');
+  assert.match(ev, /Contact discharge \| Air discharge/);
+  assert.match(ev, /4 \| ±8 kV \| ±15 kV/);
+  assert.equal(tableEvidence(t, 'Paris is the capital of France'), '');
+});

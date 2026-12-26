@@ -51,6 +51,24 @@ export async function articleText(title) {
   });
 }
 
+const plain = (html) => html.replace(/<(style|script|sup)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')
+  .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+
+/** The data tables in an article's HTML, each a list of rows, cells joined by " | ". */
+export function tablesIn(html) {
+  return [...String(html).matchAll(/<table\b[^>]*class="[^"]*\bwikitable\b[^"]*"[^>]*>([\s\S]*?)<\/table>/gi)].map((t) => [...t[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)]
+    .map((r) => [...r[1].matchAll(/<t[hd]\b[^>]*>([\s\S]*?)(?=<\/t[hd]>|<t[hd]\b|$)/gi)].map((c) => plain(c[1])).join(' | '))
+    .filter((r) => /[\p{L}\p{N}]/u.test(r))).filter((rows) => rows.length > 1);
+}
+
+/** An article's data tables, which articleText leaves out: a standard's levels are often given only there. */
+export async function articleTables(title) {
+  return cached(`wktab|${title}`, 24 * 3600_000, async () => {
+    const r = await getJson('Wikipedia', `${API}?action=parse&prop=text&redirects=1&format=json&formatversion=2&page=${encodeURIComponent(title)}`);
+    return tablesIn(r.parse?.text ?? '');
+  });
+}
+
 /** Every misconception entry (one paragraph each) with the page it is on. */
 export async function misconceptions() {
   return cached('wk|myths', 24 * 3600_000, async () => {
