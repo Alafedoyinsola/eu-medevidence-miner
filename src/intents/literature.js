@@ -2,7 +2,8 @@
 // randomised trials, each cited by PMID with its authors' own conclusion. Used when a question asks
 // what the evidence shows (not which trials are registered), and when the trial registers find nothing.
 import { clip } from '../http.js';
-import { COHORT_TIER, findArticles, STUDY_TIER, TIERS } from '../sources/pubmed.js';
+import { mostCited } from '../sources/europepmc.js';
+import { articlesFor, COHORT_TIER, findArticles, STUDY_TIER, TIERS } from '../sources/pubmed.js';
 
 // instructions and lead-ins that say how to answer, not what about
 const FIGURE = '(?:(?:statistical\\s+)?effect\\s+(?:sizes?|estimates?)|(?:9\\d\\s*%\\s*)?(?:CIs?|confidence\\s+intervals?)|(?:odds|hazard|risk)\\s+ratios?|relative\\s+risks?|p[- ]values?|(?:statistical|confidence)\\s+bounds?)';
@@ -118,6 +119,17 @@ export const cohortFit = (a) => (FIGURES.test(a.abstract) ? 2 : 0)
   + (/\b(?:risk of|incidence|incident|cohort|prospective|longitudinal)\b/i.test(a.title) ? 1 : 0)
   - (/\b(?:mendelian|genetic|genome|loci)\b/i.test(a.title) ? 3 : 0) - (/\b(?:therapy|treatment|surgery|fundoplication)\b/i.test(a.title) ? 1 : 0);
 
+// who was given it and in what form: rarely in the titles of the main papers
+const ASIDE = /^(?:supplement\w*|therap\w+|treatments?|treating|older|elderly|aged|adults?|children|patients?|women|men|people|use|using|daily|dose\w*|intake|help\w*|better|good|safe\w*|work\w*|outcomes?|results?|benefit\w*|report\w*|affect\w*|impact\w*)$/;
+/** Europe PMC searches for the most cited reviews and trials with the question's subjects in the title: of all years, and of the last seven. */
+export function citedQueries(words, now = new Date().getFullYear()) {
+  const own = words.filter((w) => !GENERIC.test(w) && !ASIDE.test(w)).slice(0, 3);
+  if (own.length < 2) return [];
+  const one = (w) => (w.includes(' ') || w.includes('-') ? `TITLE:"${w}"` : w.length > 4 ? `TITLE:${w.replace(/(?:es|s)$/, '')}*` : `TITLE:${w}`);
+  const base = `${own.map(one).join(' AND ')} AND (PUB_TYPE:"Meta-Analysis" OR PUB_TYPE:"Systematic Review" OR PUB_TYPE:"Randomized Controlled Trial") AND SRC:MED NOT PUB_TYPE:"Retracted Publication"`;
+  return [base, `${base} AND PUB_YEAR:[${now - 7} TO ${now}]`];
+}
+
 /**
  * Reviews and RCTs for the question. Searches with every topic word, then with fewer, and keeps
  * the articles that state the most topic words. Null when PubMed holds nothing relevant; throws when it cannot be read.
@@ -156,9 +168,20 @@ export async function literature(question, max = 4) {
     });
     if (seen.size >= 8) break;
   }
+  // the reviews and trials everyone cites on the subject: a relevance search ranks them below newer, looser matches
+  const cites = new Map();
+  if (!cohorts) {
+    const lists = await Promise.all(citedQueries(words).map((q) => mostCited(q, 6).catch(() => [])));
+    lists.flat().forEach((p) => cites.set(p.pmid, p.cites));
+    const missing = [...cites.keys()].filter((id) => !seen.has(id));
+    for (const a of missing.length ? await articlesFor(missing.map((id) => `${id}[uid]`).join(' OR '), 12).catch(() => []) : []) {
+      const review = a.types.some((t) => /meta-analysis|systematic review/i.test(t));
+      if (a.abstract.length > 150) seen.set(a.pmid, { ...a, kind: TIERS[review ? 0 : 1].kind, tier: review ? 0 : 1 });
+    }
+  }
   if (!read) throw new Error('PubMed could not be read'); // not the same as holding nothing
   const need = Math.max(2, Math.ceil(words.length * 0.6) + 1);
-  const ranked = [...seen.values()].map((a) => ({ ...a, score: overlap(a, words, cohorts) + (a.tier === 0 && !/protocol/i.test(a.title) ? 1 : 0) + (cohorts ? cohortFit(a) : figures && FIGURES.test(a.abstract) ? 2 : 0) }))
+  const ranked = [...seen.values()].map((a) => ({ ...a, score: overlap(a, words, cohorts) + (a.tier === 0 && !/protocol/i.test(a.title) ? 1 : 0) + Math.log10(1 + (cites.get(a.pmid) ?? 0)) + (cohorts ? cohortFit(a) : figures && FIGURES.test(a.abstract) ? 2 : 0) }))
     .filter((a) => !/^(?:withdrawn|retracted)\b/i.test(a.title))
     .filter((a) => a.score >= need).sort((x, y) => y.score - x.score || Number(y.year) - Number(x.year));
   if (!ranked.length) return null;
@@ -207,6 +230,6 @@ export async function summarise(question, lit, chat) {
   const cited = [...answer.matchAll(/PMID:?\s*(\d+)/gi)].map((m) => m[1]);
   const known = new Set(arts.map((a) => a.pmid));
   // dropped when it cites nothing, or anything it was not given
-  if (answer.length < 30 || answer.length > 900 || !cited.length || cited.some((id) => !known.has(id))) return null;
+  if (answer.length < 30 || answer.length > 1800 || !cited.length || cited.some((id) => !known.has(id))) { console.error(`summary rejected (${answer.length} characters): ${clip(answer, 200)}`); return null; }
   return answer;
 }

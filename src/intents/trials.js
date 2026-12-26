@@ -17,6 +17,7 @@ import { citationAnswer, doiOfQuoted } from './citation.js';
 import { namedPaper, paperAnswer } from './paperlookup.js';
 import { backgroundAnswer } from './background.js';
 import { missingAnswer } from './missing.js';
+import { namedTrialAnswer } from './namedtrial.js';
 
 const SHOW = 12;
 const iso = (c) => (c === '*EU' ? 'EU' : COUNTRIES[c]?.[0] ?? c);
@@ -59,6 +60,9 @@ async function runResearch(input) {
   // whether observational and randomised evidence agree: the main studies of each kind, side by side
   const designs = await designsAnswer(question).catch((err) => { console.error(`designs answer failed: ${err.message}`); return null; });
   if (designs) return designs;
+  // what a trial known by its short name found: from its own papers, not a register list
+  const named = await namedTrialAnswer(question).catch((err) => { console.error(`named trial answer failed: ${err.message}`); return null; });
+  if (named) return named;
   // which journal, year or authors a named paper has: from its bibliographic record
   const cite = await citationAnswer(question).catch(() => null);
   if (cite) return cite;

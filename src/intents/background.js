@@ -7,7 +7,7 @@ import { arxivPapers } from '../sources/arxiv.js';
 import { openAlexPapers } from '../sources/openalex.js';
 import { crossrefPapers, crossrefStandards } from '../sources/crossref.js';
 import { topicOf } from './literature.js';
-import { search } from '../sources/wikipedia.js';
+import { articleText, search } from '../sources/wikipedia.js';
 import { splitCites, wikipediaEvidence } from './llmverdict.js';
 
 const SYSTEM = `You answer a research question using only the numbered passages given.
@@ -180,8 +180,26 @@ export function titlesIn(reply) {
 export const nameIn = (q) => (String(q).match(/\b\p{Lu}[\p{L}\d'’-]*(?:\s+(?:(?:of|the|de|van|von|da|and|&|for|in)\s+){0,2}\p{Lu}[\p{L}\d'’-]*)+/gu) ?? [])
   .map((n) => n.replace(/^(?:The|A|An|In|Who|What|Which|When|Where|Was|Is|Did|Does)\s+(?:of\s+)?/, '')).filter((n) => /\s/.test(n)).sort((a, b) => b.length - a.length)[0] ?? null;
 
+const WORK = /\b(film|movie|novel|book|song|album|(?:television|TV) series|play|opera|band|video game)\s+["“'‘]?(\p{Lu}[\p{L}\d'’:-]*(?:\s+(?:(?:of|the|a|an|and|in|to|for|on|&)\s+){0,2}[\p{Lu}\d][\p{L}\d'’:-]*)*)["”'’]?(?:\s*\((\d{4})[^)]*\))?/u;
+/** Titles an article on the named film, book or song may have, the most exact first: "Parasite (2019 film)". */
+export function workIn(q) {
+  const m = String(q).match(WORK);
+  if (!m) return null;
+  const kind = /movie/i.test(m[1]) ? 'film' : m[1];
+  return [m[3] && `${m[2]} (${m[3]} ${kind})`, `${m[2]} (${kind})`, m[2]].filter(Boolean);
+}
+async function firstPage(titles) {
+  const pages = await Promise.all(titles.map((t) => articleText(t).catch(() => null)));
+  return pages.find((p) => p && !/\b(?:may|can)\s+(?:also\s+)?refer\s+to\b/i.test(p.text.slice(0, 300)))?.title ?? null;
+}
+
 /** The articles such a question needs: on what it names, and those that join that name to the rest of what is asked. */
 async function neededTitles(question) {
+  const work = workIn(question);
+  if (work) {
+    const [own, said] = await Promise.all([firstPage(work).catch(() => null), llmEnabled() ? askTitles(question) : []]);
+    if (own || said.length) return [...new Set([own, ...said].filter(Boolean))].slice(0, 5);
+  }
   if (!isNested(question)) return [];
   const name = nameIn(question);
   const rest = keyWords(question.replace(name ?? '', ' ')).replace(/\b(?:man|woman|person|someone|act)\b/gi, ' ').replace(/[^\p{L}\p{N}\s-]/gu, ' ').replace(/\s+/g, ' ').trim();

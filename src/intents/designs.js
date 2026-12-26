@@ -1,8 +1,9 @@
 // "Did observational and randomised evidence agree on X and Y?": the most cited trials and the most
 // cited cohort studies on the subject are looked up separately (a search on the question's own words finds
 // papers that merely say "observational"), then set side by side, each by PMID, DOI and trial number.
-import { cached, clip, getJson } from '../http.js';
+import { clip } from '../http.js';
 import { chat, llmEnabled, llmModel } from '../sources/llm.js';
+import { mostCited } from '../sources/europepmc.js';
 import { articlesFor } from '../sources/pubmed.js';
 import { healthQuestion } from './literature.js';
 
@@ -36,13 +37,6 @@ export function searches({ exposure, outcome }) {
   };
 }
 
-async function mostCited(query, n = 12) {
-  return cached(`epmc|${n}|${query}`, 12 * 3600_000, async () => {
-    const r = await getJson('Europe PMC', `https://www.ebi.ac.uk/europepmc/webservices/rest/search?format=json&resultType=lite&pageSize=${n}&sort=CITED%20desc&query=${encodeURIComponent(query)}`, { timeoutMs: 8000 });
-    return (r.resultList?.result ?? []).filter((a) => a.pmid && a.title).map((a) => ({ pmid: String(a.pmid), title: a.title, cites: a.citedByCount ?? 0, epmcDoi: a.doi ?? null }));
-  });
-}
-
 const DESIGN_ONLY = /\b(?:design|rationale|protocol|baseline characteristics|methods? of)\b/i;
 /** Which papers to read: up to three trials, three cohorts and two comparisons, no paper twice, those naming the outcome in the title first. */
 export function choose(found, outcome) {
@@ -68,7 +62,7 @@ const decimals = (s) => String(s).replace(/(\d)·(\d)/g, '$1.$2').match(/\d+\.\d
  * The answer in a model's reply without the sentences that cite a paper it was not given or state a figure
  * no abstract has; null when the opening sentence is among them or too little is left.
  */
-export function checkedAnswer(reply, papers) {
+export function checkedAnswer(reply, papers, atLeast = 2) {
   let a;
   try { a = String(JSON.parse(String(reply).replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '').match(/\{[\s\S]*\}/)[0]).answer ?? '').replace(/[\u00a0\u2009\u202f]/g, ' ').replace(/[\u2010\u2011]/g, '-').trim(); } catch { return null; }
   const known = new Set(papers.map((p) => p.pmid));
@@ -79,7 +73,7 @@ export function checkedAnswer(reply, papers) {
   const dropped = all.filter((_, k) => !fine[k]);
   if (dropped.length) console.log(JSON.stringify({ removed: dropped.map((x) => clip(x, 200)) }));
   const kept = all.filter((_, k) => fine[k]).join(' ');
-  return !fine[0] || kept.length < 150 || kept.length > 3500 || new Set(ids(kept)).size < 2 ? null : kept;
+  return !fine[0] || kept.length < 150 || kept.length > 3500 || new Set(ids(kept)).size < atLeast ? null : kept;
 }
 
 const RATIO = /\b(?:ratios?|relative (?:risks?|hazards?)|RH|RR|HR|OR)\b[^.]{0,60}\d\.\d/i;
