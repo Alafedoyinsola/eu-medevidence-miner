@@ -45,6 +45,7 @@ export async function ctgovStudy(nct) {
       conditions: p.conditionsModule?.conditions ?? [],
       interventions: (p.armsInterventionsModule?.interventions ?? []).map((x) => x.name).filter(Boolean),
       sponsor: sp.leadSponsor?.name ?? null,
+      locations: (p.contactsLocationsModule?.locations ?? []).map((l) => ({ facility: l.facility ?? null, city: l.city ?? null, country: l.country ?? null })),
       primary_outcomes: (out.primaryOutcomes ?? []).map((o) => o.measure).filter(Boolean),
       has_results: Boolean(r.hasResults),
       url: `https://clinicaltrials.gov/study/${id}`,

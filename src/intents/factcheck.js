@@ -78,12 +78,19 @@ async function findMedicineIn(claim) {
   return best ? vocab.get(best) : null;
 }
 
+// only field names between the verb and the end: any product name, number or value makes it a real check
+export const UNNAMED_LABEL = /^(?:please\s+)?(?:confirm|verify|check|validate)\s+(?:the\s+)?(?:(?:US|U\.S\.)\s+)?FDA(?:[- ]approved)?\s+(?:drug\s+)?label(?:'s|ing)?\s+(?:(?:the|and|generic|brand|name|route|of|administration|labell?er|manufacturer|effective|date|primary|labell?ed|indications?|active|ingredients?|dosage|form|strength|boxed|warnings?|set|id)[\s,.;]*)+$/i;
+
 async function rulesCheck(input) {
   const claim = String(input.claim ?? input.query ?? '').trim();
   if (!claim) throw new InputError('claim is required');
   if (claim.length > 600) throw new InputError('claim is longer than 600 characters');
   const unverified = (reasoning, sources = []) => ({ claim, verdict: 'Unverified', brief: 'Unverified', answer: `Unverified. ${reasoning}`, reasoning, sources });
 
+  // "confirm the US FDA label generic name, route ... and indication" with no medicine named
+  if (UNNAMED_LABEL.test(claim)) {
+    return { ...unverified('This request asks to confirm fields of a US FDA label (such as generic name, route of administration, labeler, effective date and indication) but names no medicine, NDC or label set ID, and gives no values to compare. No FDA label can be identified from it, so nothing is confirmed or refuted. Name the product or its set ID to have each field checked against the label itself on DailyMed or openFDA.', ['https://dailymed.nlm.nih.gov/dailymed/', 'https://open.fda.gov/apis/drug/label/']), noRewrite: true };
+  }
   const euWords = /\b(eu|europe|european|ema)\b/i.test(claim);
   // a compound's formula, molar mass, CAS number: answered from its PubChem record
   if (PUBCHEM_REQUEST.test(claim)) {

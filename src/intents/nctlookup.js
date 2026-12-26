@@ -8,6 +8,17 @@ export const NCT_QUESTION = /\bNCT\d{8}\b/i;
 
 const has = (re, q) => re.test(q);
 
+/** Where a study runs: every site when there are few, otherwise the count by country and the first sites. */
+export function sitesText(locations = []) {
+  if (!locations.length) return 'locations: none listed on the record';
+  const name = (l) => [l.facility, l.city, l.country].filter(Boolean).join(', ');
+  if (locations.length <= 6) return `${locations.length} location${locations.length > 1 ? 's' : ''}: ${locations.map(name).join(' | ')}`;
+  const by = {};
+  for (const l of locations) by[l.country ?? 'country not stated'] = (by[l.country ?? 'country not stated'] ?? 0) + 1;
+  const countries = Object.entries(by).sort((a, b) => b[1] - a[1]);
+  return `${locations.length} locations in ${countries.length} countr${countries.length > 1 ? 'ies' : 'y'} (${countries.slice(0, 15).map(([c, n]) => `${c} ${n}`).join(', ')}${countries.length > 15 ? ` and ${countries.length - 15} more` : ''}), including ${locations.slice(0, 5).map(name).join(' | ')}`;
+}
+
 /** One study's answer, the asked-for fields first. */
 export function studySentence(s, question) {
   const q = question;
@@ -19,6 +30,7 @@ export function studySentence(s, question) {
     { asked: has(/\bphases?\b/i, q), text: phase === 'not applicable' ? 'phase not applicable' : phase },
     { asked: has(/\bstatus\b|\bwhy\s*stopped\b|\bwhystopped\b|\bstopped\b|\bterminat|(?<!primary |secondary )\boutcome\b(?! measure)/i, q), text: `overall status ${status}` },
     { asked: has(/\bsponsor|\bfunded\b|\bfunder\b/i, q), text: `lead sponsor ${s.sponsor ?? 'not stated'}` },
+    { asked: has(/\b(?:locations?|sites?|countr(?:y|ies)|cit(?:y|ies)|facilit(?:y|ies)|hospitals?|where)\b/i, q), text: sitesText(s.locations) },
     { asked: has(/\b(?:start|completion|dates?)\b/i, q), text: `started ${s.start ?? 'not stated'}, primary completion ${s.primary_completion ?? 'not stated'}, completion ${s.completion ?? 'not stated'}` },
     { asked: has(/\bconditions?\b|\bdisease\b/i, q), text: `conditions ${s.conditions.join(', ') || 'not stated'}` },
     { asked: has(/\binterventions?\b|\bdrugs?\b|\barms?\b/i, q), text: `interventions ${s.interventions.join(', ') || 'not stated'}` },
@@ -32,7 +44,10 @@ export function studySentence(s, question) {
   const limits = has(/\blimitations?\b|\bcaveats?\b|\buncertaint|\bevidence\b/i, q)
     ? ` Limitations: this is the sponsor-entered registry record, not peer-reviewed findings; status and enrollment can lag the study itself (last update posted ${s.last_update ?? 'not stated'}); results are ${s.has_results ? 'posted on the registry but not appraised here' : 'not posted, so nothing here speaks to efficacy or safety'}.`
     : '';
-  return `${s.id} ("${clip(s.title ?? s.official_title ?? 'untitled', 120)}"): ${order.map((f) => f.text).join('; ')}.${limits}`;
+  // asked for the record on a given day: what it says now held then if it has not changed since
+  const day = q.match(/\bas (?:of|at)\s+(20\d\d-\d\d-\d\d)\b/i)?.[1];
+  const then = day && s.last_update ? (s.last_update <= day ? ` The record was last updated on ${s.last_update}, so this is also what it said on ${day}.` : ` The record was updated on ${s.last_update}, after ${day}, so it may have read differently then.`) : '';
+  return `${s.id} ("${clip(s.title ?? s.official_title ?? 'untitled', 120)}"): ${order.map((f) => f.text).join('; ')}.${then}${limits}`;
 }
 
 /** The research answer for the NCT numbers a question names, or null when none is on ClinicalTrials.gov. */
@@ -57,5 +72,5 @@ export async function nctAnswer(question) {
   const s0 = studies[0];
   const brief = clip(`${s0.id}: ${s0.status ?? '?'}, ${s0.phases.join('/') || 'no phase'}, n=${s0.enrollment ?? '?'}${studies.length > 1 ? ` (+${studies.length - 1} more)` : ''}`, 80);
   const sources = studies.flatMap((s) => [s.url, s.api_url]);
-  return { answer: parts.join(' '), brief, source_count: sources.length, sources, as_of: today, ctgov: { count: studies.length, studies } };
+  return { answer: parts.join(' '), brief, source_count: sources.length, sources, as_of: today, ctgov: { count: studies.length, studies: studies.map((s) => ({ ...s, location_count: s.locations?.length ?? 0, locations: (s.locations ?? []).slice(0, 25) })) } };
 }

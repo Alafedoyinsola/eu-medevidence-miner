@@ -123,3 +123,19 @@ test('figures on the outcome asked about come first, with the DOI', () => {
   const t = describeLiterature({ articles: [a], terms: ['intubation'], cohorts: false, figures: true }).text;
   assert.match(t, /DOI 10\.1\/x/); assert.match(t, /Intubation was less frequent \(OR, 0\.52; 95% CI, 0\.30-0\.89\)/);
 });
+
+import { sitesText } from '../src/intents/nctlookup.js';
+import { UNNAMED_LABEL } from '../src/intents/factcheck.js';
+test('a study answer lists its locations and dates its record when asked', () => {
+  const s = { ...study, last_update: '2020-11-20', locations: [{ facility: 'VU Medical Center', city: 'Amsterdam', country: 'Netherlands' }] };
+  const t = studySentence(s, 'Give the phase, recruitment status, lead sponsor, and locations for NCT00000001 as of 2026-12-19.');
+  assert.match(t, /1 location: VU Medical Center, Amsterdam, Netherlands/); assert.match(t, /last updated on 2020-11-20, so this is also what it said on 2026-12-19/);
+  const many = Array.from({ length: 9 }, (_, i) => ({ facility: `H${i}`, city: 'X', country: i < 6 ? 'Spain' : 'Italy' }));
+  assert.match(sitesText(many), /^9 locations in 2 countries \(Spain 6, Italy 3\)/);
+  assert.match(sitesText([]), /none listed/);
+});
+test('an FDA label request that names no medicine is told apart from one that does', () => {
+  assert.ok(UNNAMED_LABEL.test('confirm the US FDA label generic name, route of administration, labeler, effective date, and primary labeled indication.'));
+  assert.ok(!UNNAMED_LABEL.test('confirm the US FDA label generic name, route of administration and indication for Eliquis.'));
+  assert.ok(!UNNAMED_LABEL.test('Confirm the FDA label route of administration is oral.'));
+});
