@@ -16,6 +16,7 @@ import { chat, llmEnabled, llmModel } from '../sources/llm.js';
 import { citationAnswer, doiOfQuoted } from './citation.js';
 import { namedPaper, paperAnswer } from './paperlookup.js';
 import { backgroundAnswer } from './background.js';
+import { missingAnswer } from './missing.js';
 
 const SHOW = 12;
 const iso = (c) => (c === '*EU' ? 'EU' : COUNTRIES[c]?.[0] ?? c);
@@ -46,6 +47,9 @@ async function runResearch(input) {
     const e = await euctAnswer(question);
     if (e) return e;
   }
+  // "that release" with nothing attached or named: said plainly, not searched for
+  const missing = missingAnswer(question);
+  if (missing) return missing;
   // the current FIFA ranking changes every few weeks: read from its table, not from article text
   const fifa = await fifaAnswer(question).catch(() => null);
   if (fifa) return fifa;
