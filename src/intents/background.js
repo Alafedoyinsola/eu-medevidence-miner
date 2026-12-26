@@ -215,6 +215,14 @@ async function passages(question, unread, given = []) {
   return [...papers, ...kept].slice(0, 7);
 }
 
+/** For a question that only describes its subject: the passages' sentences on the thing it names, repeated beside it. */
+export function keySentences(question, ev) {
+  const name = isNested(question) ? nameIn(question)?.toLowerCase() : null;
+  if (!name) return '';
+  const said = ev.flatMap((e, k) => e.text.split(/ … |(?<=[a-z)\]"”][.!?])\s+(?=[A-Z"“])/).filter((s) => s.length < 600 && s.toLowerCase().includes(name)).slice(0, 2).map((s) => `[${k + 1}] ${s.trim()}`)).slice(0, 7);
+  return said.length ? `\n\nWhat the passages say about "${nameIn(question)}" itself (start from these, and do not contradict them):\n${said.join('\n')}` : '';
+}
+
 /** { text, sources } for the question, or null when neither source has anything on it. */
 export async function backgroundAnswer(question, unread = [], given = []) {
   const ev = await passages(question, unread, given);
@@ -223,7 +231,7 @@ export async function backgroundAnswer(question, unread = [], given = []) {
   let answer = null;
   if (llmEnabled()) {
     const long = wantsAssessment(question) || wantsSynthesis(question);
-    const messages = [{ role: 'system', content: SYSTEM + (wantsAssessment(question) ? ASSESS : wantsSynthesis(question) ? SYNTH : '') }, { role: 'user', content: `Question: ${question}\n\n${docs}` }];
+    const messages = [{ role: 'system', content: SYSTEM + (wantsAssessment(question) ? ASSESS : wantsSynthesis(question) ? SYNTH : '') }, { role: 'user', content: `Question: ${question}\n\n${docs}${keySentences(question, ev)}` }];
     const t0 = Date.now();
     const ask = (m, timeoutMs) => chat(m, { maxTokens: long ? 3000 : 1500, timeoutMs }).catch((err) => { console.error(`background answer failed: ${err.message}`); return null; });
     const text = await ask(messages, 15000);

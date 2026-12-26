@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { outcomeQuestion, postedResult } from '../src/intents/outcome.js';
-import { isNested, nameIn, titlesIn } from '../src/intents/background.js';
+import { isNested, keySentences, nameIn, titlesIn } from '../src/intents/background.js';
 
 test('a question on how a company trial will turn out names the company and the drug', () => {
   assert.deepEqual(outcomeQuestion("Will Sanofi's Venglustat trial show efficacy?"), { sponsor: 'Sanofi', subject: 'Venglustat' });
@@ -29,4 +29,12 @@ test('a question that only describes its subject asks for articles by name', () 
 test('the name a question gives is found without its first word', () => {
   assert.equal(nameIn('The Distribution of Industry act was passed by a man who was prime minister when?'), 'Distribution of Industry');
   assert.equal(nameIn('Who directed the film that won?'), null);
+});
+
+test('sentences on the named thing are repeated with their passage number', () => {
+  const ev = [{ text: 'The Attlee ministry took office on 26 July 1945.' }, { text: 'The most important bill Dalton passed in the Churchill government was the Distribution of Industry Act. He was born in Neath.' }];
+  const s = keySentences('The Distribution of Industry act was passed by a man who was prime minister when?', ev);
+  assert.match(s, /\[2\] The most important bill Dalton passed/);
+  assert.doesNotMatch(s, /Neath|\[1\]/);
+  assert.equal(keySentences('Who was prime minister of the UK in 1950?', ev), '');
 });
