@@ -12,6 +12,7 @@ import { splitCites, wikipediaEvidence } from './llmverdict.js';
 
 const SYSTEM = `You answer a research question using only the numbered passages given.
 Write 2 to 4 plain sentences (5 to 7 when a synthesis, review or comparison is asked for) that answer it directly, with the specific names, dates and numbers the passages state, citing each fact as [1], [2] and so on.
+If two events fall in the same year, compare their exact dates before saying who was in office; never infer it from the year alone, and prefer a passage that says outright who did it or under which government. When asked when someone held an office, give the start and the end of each term.
 When a question describes someone by what they did, name the person first. If its premise is not exact, say so and still give the answer it is most likely after.
 If the passages do not answer the question, say exactly what they do and do not establish. No outside facts. A ratio whose confidence interval includes 1, or a difference whose interval includes 0, is not statistically significant: say so, and never call it a higher or lower risk. Never state that one measure both changes and does not change: when sources differ on it, say that they differ.
 Reply as JSON: {"answer": "..."}`;
@@ -201,7 +202,7 @@ async function passages(question, unread, given = []) {
     papersFor(question, unread).catch(() => []),
     // the article on the named technology itself, which a search on all the key words can miss
     names.length ? wikipediaEvidence(names[0], { query: names[0] }).then((all) => all.filter((e) => low(e.title) === `wikipedia: ${low(names[0])}`)).catch(() => []) : [],
-    wikipediaEvidence(question, { query: keyWords(question), lead }).catch((err) => { console.error(`Wikipedia failed: ${err.message}`); unread.push('Wikipedia'); return []; }),
+    wikipediaEvidence(question, { query: keyWords(question), lead, name: lead.length ? nameIn(question) : null }).catch((err) => { console.error(`Wikipedia failed: ${err.message}`); unread.push('Wikipedia'); return []; }),
   ]);
   const papers = given.length ? interleave(given, found).slice(0, 5) : found;
   // with papers in hand, an article that never mentions the technical name is about something else

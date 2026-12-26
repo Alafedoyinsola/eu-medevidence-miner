@@ -45,7 +45,7 @@ export function tableEvidence(tables, claim, max = 900) {
 }
 
 /** Up to four on-topic Wikipedia passages: each article's opening and its sentences closest to the claim. */
-export async function wikipediaEvidence(claim, { query, lead = [] } = {}) {
+export async function wikipediaEvidence(claim, { query, lead = [], name = null } = {}) {
   const caps = (claim.match(/\b[A-Z][\p{L}\d'’-]+(?:\s+(?:of|the|de|van|von|da|and|&)?\s*[A-Z][\p{L}\d'’-]+)*/gu) ?? []).filter((n, i) => i > 0 || n.split(/\s+/).length > 1);
   // each named subject's own article first, then what a search for the whole claim finds
   const subjects = query ? [...new Set([...namesIn(claim), ...caps.filter((n) => !TASK.test(`${n} `))])].slice(0, 3) : caps.slice(0, 2);
@@ -77,6 +77,8 @@ export async function wikipediaEvidence(claim, { query, lead = [] } = {}) {
     // the article on the very thing asked about is read further: who made it is rarely in its opening
     if (lead.length && k === 0) return { title: `Wikipedia: ${a.title}`, url: a.url, text: clip(paras.join(' '), 3000) };
     const opening = clip(paras.slice(0, 2).join(' '), 900);
+    // sentences that name the very thing asked about come first
+    const naming = name ? sentences(paras.join(' ')).filter((s) => s.length < 600 && s.toLowerCase().includes(name.toLowerCase())).slice(0, 2) : [];
     const scored = sentences(paras.slice(2).join(' '))
       .filter((s) => s.length > 30 && s.length < 500)
       .map((s) => ({ s, n: new Set(words(s).filter((w) => cw.has(w))).size }))
@@ -84,7 +86,7 @@ export async function wikipediaEvidence(claim, { query, lead = [] } = {}) {
       .sort((x, y) => y.n - x.n)
       .slice(0, 4)
       .map((x) => x.s);
-    return { title: `Wikipedia: ${a.title}`, url: a.url, text: [clip([opening, ...scored].join(' … '), 1800), tables[k]].filter(Boolean).join('\n') };
+    return { title: `Wikipedia: ${a.title}`, url: a.url, text: [clip([...naming, opening, ...scored.filter((s) => !naming.includes(s))].join(' … '), naming.length ? 2400 : 1800), tables[k]].filter(Boolean).join('\n') };
   }).filter((e) => e.text.length > 60);
 }
 
