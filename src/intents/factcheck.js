@@ -23,6 +23,7 @@ import { RECALL_REQUEST, recallCheck } from './recallcheck.js';
 import { describeRanking, fifaQuestion, fifaRankings } from './fifaranking.js';
 import { statCheck } from './statcheck.js';
 import { generalCheck } from './general.js';
+import { citationCheck } from './citation.js';
 import { holderCheck } from './holdercheck.js';
 import { llmRewrite, llmVerdict } from './llmverdict.js';
 import { llmEnabled, llmModel } from '../sources/llm.js';
@@ -91,6 +92,9 @@ async function rulesCheck(input) {
   if (UNNAMED_LABEL.test(claim)) {
     return { ...unverified('This request asks to confirm fields of a US FDA label (such as generic name, route of administration, labeler, effective date and indication) but names no medicine, NDC or label set ID, and gives no values to compare. No FDA label can be identified from it, so nothing is confirmed or refuted. Name the product or its set ID to have each field checked against the label itself on DailyMed or openFDA.', ['https://dailymed.nlm.nih.gov/dailymed/', 'https://open.fda.gov/apis/drug/label/']), noRewrite: true };
   }
+  // a citation (title with a DOI or PMID): each part compared with the paper's own record
+  const cit = await citationCheck(claim).catch(() => null);
+  if (cit) return cit;
   const euWords = /\b(eu|europe|european|ema)\b/i.test(claim);
   // a compound's formula, molar mass, CAS number: answered from its PubChem record
   if (PUBCHEM_REQUEST.test(claim)) {
@@ -260,7 +264,7 @@ export async function factCheck(input) {
 async function decide(input) {
   const { noRewrite, ...r } = await rulesCheck(input);
   // a label answer lists the label's own fields; rewording would only lose them
-  if (!llmEnabled() || noRewrite) return { result: r, by: noRewrite ? 'label' : 'rules' };
+  if (!llmEnabled() || noRewrite) return { result: r, by: noRewrite ? (noRewrite === true ? 'label' : noRewrite) : 'rules' };
   if (r.verdict !== 'Unverified') {
     // keep the rule verdict and its sources; have the model state it plainly, correct fact first
     if (/could not be read/i.test(r.reasoning)) return { result: r, by: 'rules' };

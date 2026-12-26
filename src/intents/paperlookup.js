@@ -41,8 +41,7 @@ export function designOf(a) {
 const sentencesOf = (s) => String(s).split(/(?<=[.!?])\s+(?=[A-Z])/);
 
 /** The answer from the paper's record, or null when no paper is named or none matches. */
-export async function paperAnswer(question, chat = null) {
-  const named = namedPaper(question);
+export async function paperAnswer(question, chat = null, named = namedPaper(question)) {
   if (!named) return null;
   let found;
   if (named.pmid) found = await articlesFor(`${named.pmid}[uid]`, 1);

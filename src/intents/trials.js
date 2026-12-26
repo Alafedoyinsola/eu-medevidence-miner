@@ -11,7 +11,8 @@ import { namesNoCondition, registerCounts } from './registercounts.js';
 import { EUCT_QUESTION, euctAnswer } from './euctlookup.js';
 import { asksForEvidence, asksForFigures, describeLiterature, healthQuestion, literature, onSubject, summarise, topicOf } from './literature.js';
 import { chat, llmEnabled, llmModel } from '../sources/llm.js';
-import { paperAnswer } from './paperlookup.js';
+import { citationAnswer, doiOfQuoted } from './citation.js';
+import { namedPaper, paperAnswer } from './paperlookup.js';
 import { backgroundAnswer } from './background.js';
 
 const SHOW = 12;
@@ -46,6 +47,13 @@ async function runResearch(input) {
   // the current FIFA ranking changes every few weeks: read from its table, not from article text
   const fifa = await fifaAnswer(question).catch(() => null);
   if (fifa) return fifa;
+  // which journal, year or authors a named paper has: from its bibliographic record
+  const cite = await citationAnswer(question).catch(() => null);
+  if (cite) return cite;
+  // one paper named by its quoted title:
+  const quoted = namedPaper(question)?.pmid || namedPaper(question)?.doi ? null : await doiOfQuoted(question).catch(() => null);
+  const titled = quoted ? await paperAnswer(question, llmEnabled() ? chat : null, { doi: quoted }).catch(() => null) : null;
+  if (titled) return titled;
   // one paper named by author, PMID or DOI: answered from its own record
   const paper = await paperAnswer(question, llmEnabled() ? chat : null).catch(() => null);
   if (paper) return paper;
