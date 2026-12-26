@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ownPapers, trialNamed } from '../src/intents/namedtrial.js';
-import { citedQueries, withRecent } from '../src/intents/literature.js';
+import { citedQueries, usableSummary, withRecent } from '../src/intents/literature.js';
 import { workIn } from '../src/intents/background.js';
 
 test('a trial known by its short name is recognised when its results are asked for', () => {
@@ -40,4 +40,11 @@ test('the newest much-cited review and trial are read beside the most cited old 
   const cites = new Map([['1', 780], ['2', 771], ['3', 911], ['4', 49], ['5', 71]]);
   assert.deepEqual(withRecent(ranked, cites, 4, 2026).map((x) => x.pmid), ['4', '5', '1', '2']);
   assert.deepEqual(withRecent(ranked.slice(0, 2), cites, 4, 2026).map((x) => x.pmid), ['1', '2']);
+});
+
+test('a summary is used only when it cites papers it was given', () => {
+  const known = new Set(['12345678']);
+  assert.equal(usableSummary('{"answer": "Falls were fewer with vitamin D than without it [PMID 12345678]."}', known), 'Falls were fewer with vitamin D than without it [PMID 12345678].');
+  assert.equal(usableSummary('{"answer": "Falls were fewer with vitamin D than without it [PMID 99999999]."}', known), null);
+  assert.equal(usableSummary('Falls were fewer.', known), null);
 });

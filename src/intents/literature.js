@@ -234,13 +234,21 @@ Reply as JSON: {"answer": "..."}`;
 export async function summarise(question, lit, chat) {
   const arts = lit.articles.slice(0, 4);
   const docs = arts.map((a) => `PMID ${a.pmid}${a.doi ? `, DOI ${a.doi}` : ''} (${a.year}, ${a.kind}): ${a.title}\n${clip(a.abstract || a.conclusion, 2200)}`).join('\n\n');
-  const text = String(await chat([{ role: 'system', content: SUMMARY }, { role: 'user', content: `Question: ${topicOf(question)}\n\n${docs}` }], { maxTokens: 1500, timeoutMs: 15000 }))
-    .replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '');
+  const messages = [{ role: 'system', content: SUMMARY }, { role: 'user', content: `Question: ${topicOf(question)}\n\n${docs}` }];
+  const known = new Set(arts.map((a) => a.pmid));
+  const t0 = Date.now();
+  const reply = await chat(messages, { maxTokens: 1500, timeoutMs: 20000 });
+  const answer = usableSummary(reply, known);
+  if (answer || Date.now() - t0 > 12000) return answer;
+  console.error(`summary rejected: ${clip(reply, 200)}`);
+  return usableSummary(await chat([...messages, { role: 'assistant', content: reply }, { role: 'user', content: 'That reply cannot be used: it must be JSON {"answer": "..."}, at most four sentences, each finding cited as [PMID n] with only the PMIDs given. Reply again.' }], { maxTokens: 1500, timeoutMs: 9000 }), known);
+}
+
+/** The answer in the model's reply; null when it cites nothing, or anything it was not given. */
+export function usableSummary(reply, known) {
+  const text = String(reply).replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '');
   let answer;
   try { answer = String(JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] ?? '').answer ?? '').trim(); } catch { return null; }
   const cited = [...answer.matchAll(/PMID:?\s*(\d+)/gi)].map((m) => m[1]);
-  const known = new Set(arts.map((a) => a.pmid));
-  // dropped when it cites nothing, or anything it was not given
-  if (answer.length < 30 || answer.length > 1800 || !cited.length || cited.some((id) => !known.has(id))) { console.error(`summary rejected (${answer.length} characters): ${clip(answer, 200)}`); return null; }
-  return answer;
+  return answer.length < 30 || answer.length > 1800 || !cited.length || cited.some((id) => !known.has(id)) ? null : answer;
 }
