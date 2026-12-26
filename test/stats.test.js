@@ -119,3 +119,20 @@ test('a figure copied from another year is false, one since revised is mostly tr
     const old = await v('70.55512'); assert.equal(old.verdict, 'Mostly True'); assert.match(old.answer, /2020 Apr release/);
   } finally { globalThis.fetch = real; }
 });
+
+test('a threshold claim is judged however its sentence opens', async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (u) => new Response(JSON.stringify(/indicator/.test(String(u))
+    ? [{}, [{ date: '2022', value: 35.4, indicator: { value: 'Mortality rate, infant (per 1,000 live births)' } }]]
+    : [{}, [{ id: 'AAA', name: 'Niger' }]]));
+  try {
+    const v = async (t) => (await statCheck(t))?.verdict ?? null;
+    const about = 'that is what a brochure says about the infant mortality rate, per 1,000 live births, in Niger for 2022.';
+    assert.equal(await v(`Above 44 deaths per 1,000 live births: ${about}`), 'False');
+    assert.equal(await v(`Below 44 deaths per 1,000 live births: ${about}`), 'True');
+    assert.equal(await v(`At least 35.4 deaths per 1,000 live births: ${about}`), 'True');
+    assert.equal(await v(`No more than 30 deaths per 1,000 live births: ${about}`), 'False');
+    assert.equal(await v('Infant mortality in Niger was 37 per 1,000 live births in 2022.'), 'False');
+    assert.equal(await v('Infant mortality in Agadez, Niger was 44 per 1,000 live births in 2022.'), null);
+  } finally { globalThis.fetch = real; }
+});

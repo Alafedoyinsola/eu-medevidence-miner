@@ -75,6 +75,8 @@ const show = (v) => (Math.abs(v) >= 1000 ? Math.round(v).toLocaleString('en-US')
 const MONTHS = /\b(?:january|february|march|april|june|july|august|september|october|november|december|month\w*|quarter\w*|Q[1-4]|weekly|daily)\b/i;
 const MORE = /\b(?:more than|over|above|exceed\w*|higher than|greater than)\b/i;
 const LESS = /\b(?:less than|under|below|lower than|fewer than)\b/i;
+const FLOOR = /\b(?:at least|no less than|not less than|no fewer than|a minimum of)\b/i;
+const CEILING = /\b(?:at most|no more than|not more than|up to|a maximum of)\b/i;
 const NAMED = /\bworld bank|\bmodell?ed\b|\bILO\b|\bWDI\b/i;
 
 /** { indicator, year, value, step, op, about, named } from a claim that gives one figure for one year, or null. */
@@ -88,10 +90,13 @@ export function valueClaim(claim) {
   let rest = text.replace(/\b(?:19[6-9]\d|20[0-4]\d)\b/g, ' ')
     .replace(/\bper [\d,]+/gi, ' ').replace(/\bunder[- ]?(?:5|five)s?\b/gi, ' ')
     .replace(/\b(?:aged?|ages)\s+\d+\s*(?:[-–]|to)\s*\d+|\b15\+|\b15[-–]24\b/gi, ' ');
+  // "at least" and "at most" take in the figure itself; read first, as "no more than" holds "more than"
+  const floor = FLOOR.test(rest); const ceiling = CEILING.test(rest);
+  if (floor || ceiling) rest = rest.replace(new RegExp(FLOOR.source, 'gi'), ' ').replace(new RegExp(CEILING.source, 'gi'), ' ');
   const more = MORE.test(rest); const less = LESS.test(rest);
   rest = rest.replace(new RegExp(MORE.source, 'gi'), ' ').replace(new RegExp(LESS.source, 'gi'), ' ');
   // a change, a peak, a negation or a comparison is another claim than "it was X"
-  if ((more && less) || UP.test(rest) || DOWN.test(rest)) return null;
+  if (floor + ceiling + more + less > 1 || UP.test(rest) || DOWN.test(rest)) return null;
   if (/\b(?:not|never|no|isn.t|wasn.t|reached|peak\w*|hit|record|highest|lowest|average\w*|between|doubl\w+|than|nearest|at least|at most|up to)\b/i.test(rest)) return null;
   const nums = [...rest.matchAll(/(?<![\w.,])([-−]?)(\d[\d,]*(?:\.\d+)?)\s*(thousand|million|billion|bn|m)?\b/gi)];
   if (nums.length !== 1) return null;
@@ -103,12 +108,15 @@ export function valueClaim(claim) {
   const value = Number(plain) * size * (sign ? -1 : 1);
   // the last digit written: 2.87 -> 0.01, "28 million" -> a million, 15,000 -> 1,000
   const step = plain.includes('.') ? 10 ** -plain.split('.')[1].length : 10 ** (/,/.test(digits) ? plain.match(/0*$/)[0].length : 0);
-  return { indicator: hit[1], year: Number(years[0]), value, step: step * size, digits: plain.split('.')[1]?.length ?? 0, op: more ? '>' : less ? '<' : '=', about: /\b(?:about|around|approximately|roughly|nearly|almost|some|circa|close to)\b|~/i.test(rest), named: NAMED.test(text) };
+  return { indicator: hit[1], year: Number(years[0]), value, step: step * size, digits: plain.split('.')[1]?.length ?? 0, op: more ? '>' : less ? '<' : floor ? '>=' : ceiling ? '<=' : '=', about: /\b(?:about|around|approximately|roughly|nearly|almost|some|circa|close to)\b|~/i.test(rest), named: NAMED.test(text) };
 }
 
 // a part of the country, or a place inside it: the national figure does not answer the claim
 const PART = /\b(?:rural|city|province|provincial|region\w*|district|county|capital|northern|southern|eastern|western)\b/i;
-const COMMON = /^(?:the|in|a|an|at|by|as|for|from|of|is|was|were|did|does|it|its|and|according|claim|fact|verify|check|true|false|student|report|data|world|bank|bank.s|ilo|wdi|un|gdp|us|usd|r&d|total|national|modell?ed|estimates?|estimated|rate|share|annual|year|people|percent|gini|index|development|indicators?|real|per|capita|life|expectancy|births?|mortality|infant|maternal|child|fertility|youth|unemployment|labou?r|force|participation|renewable|energy|electricity|access|internet|users?|population|growth|inflation|forest|area|land|agricultural|urban|consumer|prices?|exports?|imports?|remittances|foreign|direct|investment|health|military|expenditure|spending)$/i;
+const COMMON = /^(?:above|below|over|under|more|less|fewer|higher|lower|greater|exceeding|exactly|precisely|about|around|roughly|nearly|almost|approximately|some|just|only|that|this|there|here|with|when|if|we|i|he|she|they|you|my|our|one|at|least|most|no|than|not|statement|brochure|article|leaflet|textbook|newspaper|website|blog|post|quote|source|sources|figure|value|number|level|live|deaths?|women|years?|statistics?|according|the|in|a|an|at|by|as|for|from|of|is|was|were|did|does|it|its|and|according|claim|fact|verify|check|true|false|student|report|data|world|bank|bank.s|ilo|wdi|un|gdp|us|usd|r&d|total|national|modell?ed|estimates?|estimated|rate|share|annual|year|people|percent|gini|index|development|indicators?|real|per|capita|life|expectancy|births?|mortality|infant|maternal|child|fertility|youth|unemployment|labou?r|force|participation|renewable|energy|electricity|access|internet|users?|population|growth|inflation|forest|area|land|agricultural|urban|consumer|prices?|exports?|imports?|remittances|foreign|direct|investment|health|military|expenditure|spending)$/i;
+
+// births, deaths, health, energy and land: one UN or IEA estimate that every publisher repeats, so a near miss is a miss
+const SHARED = /^(?:SP\.DYN|SH\.(?!XPD)|EG\.|AG\.)/;
 
 async function valueCheck(claim) {
   const s = valueClaim(claim);
@@ -127,7 +135,7 @@ async function valueCheck(claim) {
   const read = (await Promise.all(ids.map(async (id) => ({ id, ...(await wbSeries(place.id, id, s.year, s.year)) })))).map((r) => ({ ...r, v: r.values[s.year] })).filter((r) => r.v != null);
   if (!read.length) return null;
   const gap = (r) => Math.abs(r.v - s.value) / Math.max(Math.abs(r.v), 1e-9);
-  const exact = (r) => (s.op === '>' ? r.v > s.value : s.op === '<' ? r.v < s.value : Math.abs(r.v - s.value) <= s.step / 2 + 1e-9 || (s.about && gap(r) <= 0.05));
+  const exact = (r) => (s.op === '>' ? r.v > s.value : s.op === '<' ? r.v < s.value : s.op === '>=' ? r.v >= s.value - s.step / 2 : s.op === '<=' ? r.v <= s.value + s.step / 2 : Math.abs(r.v - s.value) <= s.step / 2 + 1e-9 || (s.about && gap(r) <= 0.05));
   const best = read.find(exact) ?? [...read].sort((x, y) => gap(x) - gap(y))[0];
   // copied to several decimals, it is one entry of the series: right for its year or wrong, never "close"
   const copied = s.op === '=' && !s.about && s.digits >= 3 && !exact(best);
@@ -139,9 +147,9 @@ async function valueCheck(claim) {
     .sort((x, y) => Math.abs(x - s.year) - Math.abs(y - s.year))[0];
   const verdict = exact(best) ? 'True' : other ? 'False' : s.op === '=' && gap(best) <= 0.01 ? 'Mostly True' : 'False';
   // other publishers differ a little from the World Bank: a near miss is only judged when its series is the one meant (offices also count the unemployed differently)
-  if (verdict === 'False' && !other && !s.named && (national || gap(best) < 0.1)) return null;
+  if (verdict === 'False' && !other && !s.named && (national || (gap(best) < 0.1 && !SHARED.test(best.id)))) return null;
   const unit = /\.(?:ZS|ZG)$/.test(best.id) ? '%' : '';
-  const said = `${s.op === '>' ? 'above ' : s.op === '<' ? 'below ' : ''}${show(s.value)}${unit}`;
+  const said = `${s.op === '>' ? 'above ' : s.op === '<' ? 'below ' : s.op === '>=' ? 'at least ' : s.op === '<=' ? 'at most ' : ''}${show(s.value)}${unit}`;
   const lead = verdict === 'True' ? `The claim is true: the figure stated, ${said}, agrees with the World Bank's.`
     : once.length && verdict === 'Mostly True' ? `The claim gives a figure since revised: ${s.value}${unit} was the World Bank's for ${s.year} in its ${once.length > 1 ? `releases from ${once[0]} to ${once.at(-1)}` : `${once[0]} release`}, and it now gives ${show(best.v)}${unit}.`
     : other ? `The claim is false: ${s.value}${unit} is the World Bank's figure for ${other}, not ${s.year}. For ${s.year} it gives ${show(best.v)}${unit}.`
