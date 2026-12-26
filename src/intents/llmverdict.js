@@ -45,7 +45,7 @@ export function tableEvidence(tables, claim, max = 900) {
 }
 
 /** Up to four on-topic Wikipedia passages: each article's opening and its sentences closest to the claim. */
-export async function wikipediaEvidence(claim, { query } = {}) {
+export async function wikipediaEvidence(claim, { query, lead = [] } = {}) {
   const caps = (claim.match(/\b[A-Z][\p{L}\d'’-]+(?:\s+(?:of|the|de|van|von|da|and|&)?\s*[A-Z][\p{L}\d'’-]+)*/gu) ?? []).filter((n, i) => i > 0 || n.split(/\s+/).length > 1);
   // each named subject's own article first, then what a search for the whole claim finds
   const subjects = query ? [...new Set([...namesIn(claim), ...caps.filter((n) => !TASK.test(`${n} `))])].slice(0, 3) : caps.slice(0, 2);
@@ -60,6 +60,10 @@ export async function wikipediaEvidence(claim, { query } = {}) {
       return [...new Set([...both, ...found, ...named.filter(Boolean)])].slice(0, 4);
     })()
     : [...new Set([...named.filter(Boolean), ...(await search(claim, 3))])].slice(0, 4);
+  if (lead.length) {
+    const own = (await Promise.all(lead.map((t) => titleFor(t).catch(() => null)))).filter(Boolean);
+    titles.splice(0, titles.length, ...[...new Set([...own, ...titles])].slice(0, 5));
+  }
   const arts = (await Promise.all(titles.map((t) => articleText(t).catch(() => null)))).filter(Boolean);
   // a claim with figures about something named in it: the article's tables may be the only place that states them
   const said = ` ${words(claim).join(' ')} `;

@@ -6,6 +6,7 @@ import { ctisTrials } from '../sources/ctis.js';
 import { isrctnTrials } from '../sources/isrctn.js';
 import { ctgovTrials, worldTrials } from '../sources/ctgovsearch.js';
 import { NCT_QUESTION, nctAnswer } from './nctlookup.js';
+import { outcomeAnswer } from './outcome.js';
 import { fifaAnswer } from './fifaranking.js';
 import { namesNoCondition, registerCounts } from './registercounts.js';
 import { EUCT_QUESTION, euctAnswer } from './euctlookup.js';
@@ -47,6 +48,9 @@ async function runResearch(input) {
   // the current FIFA ranking changes every few weeks: read from its table, not from article text
   const fifa = await fifaAnswer(question).catch(() => null);
   if (fifa) return fifa;
+  // how a company's own trial will turn out: from its register entries and posted results
+  const outcome = await outcomeAnswer(question).catch(() => null);
+  if (outcome) return outcome;
   // which journal, year or authors a named paper has: from its bibliographic record
   const cite = await citationAnswer(question).catch(() => null);
   if (cite) return cite;

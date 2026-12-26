@@ -11,6 +11,7 @@ import { splitCites, wikipediaEvidence } from './llmverdict.js';
 
 const SYSTEM = `You answer a research question using only the numbered passages given.
 Write 2 to 4 plain sentences (5 to 7 when a synthesis, review or comparison is asked for) that answer it directly, with the specific names, dates and numbers the passages state, citing each fact as [1], [2] and so on.
+When a question describes someone by what they did, name the person first. If its premise is not exact, say so and still give the answer it is most likely after.
 If the passages do not answer the question, say exactly what they do and do not establish. No outside facts. A ratio whose confidence interval includes 1, or a difference whose interval includes 0, is not statistically significant: say so, and never call it a higher or lower risk. Never state that one measure both changes and does not change: when sources differ on it, say that they differ.
 Reply as JSON: {"answer": "..."}`;
 
@@ -162,13 +163,30 @@ async function arxivFor(question) {
     .map(({ p }) => asPassage(p));
 }
 
+// "passed by a man who was prime minister when?": the subject is only described, so a search on the
+// question's words finds articles on prime ministers in general
+const NESTED = /\b(?:man|woman|person|author|writer|director|actor|actress|singer|band|politician|scientist|company|team|country|city|state|film|book|novel|someone)\s+(?:who|that|which|whose|where)\b|\S\s+(?:whose|of which|in which|by whom)\b/i;
+export const isNested = (q) => NESTED.test(q);
+export function titlesIn(reply) {
+  try { return [...new Set(JSON.parse(String(reply).replace(/<think>[\s\S]*?<\/think>/g, '').match(/\{[\s\S]*\}/)[0]).titles.map((t) => String(t).trim()).filter((t) => t && t.length < 90))].slice(0, 4); } catch { return []; }
+}
+/** The articles such a question needs, by name; they are still fetched and read before anything is said. */
+async function neededTitles(question) {
+  if (!llmEnabled() || !isNested(question)) return [];
+  return titlesIn(await chat([
+    { role: 'system', content: 'Name the English Wikipedia articles needed to answer a question that takes several steps: the thing it names, and each person, work or place it only describes. Reply with JSON only: {"titles": ["...", "..."]}, 2 to 4 exact article titles, the most important first.' },
+    { role: 'user', content: question },
+  ], { timeoutMs: 6000, maxTokens: 600, light: true }).catch(() => ''));
+}
+
 async function passages(question, unread, given = []) {
   const names = technicalNames(question);
+  const lead = await neededTitles(question);
   const [found, about, wiki] = await Promise.all([
     papersFor(question, unread).catch(() => []),
     // the article on the named technology itself, which a search on all the key words can miss
     names.length ? wikipediaEvidence(names[0], { query: names[0] }).then((all) => all.filter((e) => low(e.title) === `wikipedia: ${low(names[0])}`)).catch(() => []) : [],
-    wikipediaEvidence(question, { query: keyWords(question) }).catch((err) => { console.error(`Wikipedia failed: ${err.message}`); unread.push('Wikipedia'); return []; }),
+    wikipediaEvidence(question, { query: keyWords(question), lead }).catch((err) => { console.error(`Wikipedia failed: ${err.message}`); unread.push('Wikipedia'); return []; }),
   ]);
   const papers = given.length ? interleave(given, found).slice(0, 5) : found;
   // with papers in hand, an article that never mentions the technical name is about something else
