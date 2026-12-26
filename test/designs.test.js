@@ -34,5 +34,8 @@ test('an answer may cite only papers it was given and figures they state', () =>
   const say = (x) => JSON.stringify({ answer: `${x} ${'They did not agree on coronary heart disease. '.repeat(4)}` });
   assert.ok(checkedAnswer(say('HR 1.29 [PMID 12117397], RR 0.61 [PMID 11119394].'), papers));
   assert.equal(checkedAnswer(say('HR 1.31 [PMID 12117397], RR 0.61 [PMID 11119394].'), papers), null);
+  // a wrong figure later on costs its own sentence, not the answer
+  const later = checkedAnswer(JSON.stringify({ answer: `They did not agree on heart disease. The trial found HR 1.29 [PMID 12117397]. The cohort found RR 0.61 [PMID 11119394]. Another found 0.44 [PMID 11119394]. ${'The designs differed. '.repeat(5)}` }), papers);
+  assert.ok(later.includes('1.29') && !later.includes('0.44'));
   assert.equal(checkedAnswer(say('HR 1.29 [PMID 12117398], RR 0.61 [PMID 11119394].'), papers), null);
 });

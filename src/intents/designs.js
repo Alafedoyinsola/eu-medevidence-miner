@@ -64,16 +64,26 @@ Cite every finding as [PMID n], using only the PMIDs given.
 Reply as JSON: {"answer": "..."}`;
 
 const decimals = (s) => String(s).replace(/(\d)·(\d)/g, '$1.$2').match(/\d+\.\d+/g) ?? [];
-/** The answer in a model's reply, or null when it cites nothing, a paper it was not given, or a figure no abstract states. */
+/**
+ * The answer in a model's reply without the sentences that cite a paper it was not given or state a figure
+ * no abstract has; null when the opening sentence is among them or too little is left.
+ */
 export function checkedAnswer(reply, papers) {
   let a;
-  try { a = String(JSON.parse(String(reply).replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '').match(/\{[\s\S]*\}/)[0]).answer ?? '').trim(); } catch { return null; }
+  try { a = String(JSON.parse(String(reply).replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '').match(/\{[\s\S]*\}/)[0]).answer ?? '').replace(/[\u00a0\u2009\u202f]/g, ' ').replace(/[\u2010\u2011]/g, '-').trim(); } catch { return null; }
   const known = new Set(papers.map((p) => p.pmid));
-  const cited = [...a.matchAll(/\[([^\]]*PMID[^\]]*)\]/gi)].flatMap((m) => m[1].match(/\d{5,9}/g) ?? []);
-  const given = new Set(decimals(papers.map((p) => p.abstract).join(' ')).map(Number));
-  if (a.length < 150 || a.length > 3500 || new Set(cited).size < 2 || cited.some((id) => !known.has(id)) || decimals(a).some((n) => !given.has(Number(n)))) return null;
-  return a;
+  const given = new Set(decimals(papers.map((p) => `${p.title ?? ''} ${p.abstract}`).join(' ')).map(Number));
+  const ids = (x) => [...x.matchAll(/PMIDs?:?\s*((?:\d{5,9}(?:\s*(?:,|;|and|&|PMID:?)\s*)*)+)/gi)].flatMap((m) => m[1].match(/\d{5,9}/g));
+  const all = a.split(/(?<=[.!?][\])]?)\s+(?=[A-Z"“])/);
+  const fine = all.map((x) => ids(x).every((id) => known.has(id)) && decimals(x).every((n) => given.has(Number(n))));
+  const dropped = all.filter((_, k) => !fine[k]);
+  if (dropped.length) console.log(JSON.stringify({ removed: dropped.map((x) => clip(x, 200)) }));
+  const kept = all.filter((_, k) => fine[k]).join(' ');
+  return !fine[0] || kept.length < 150 || kept.length > 3500 || new Set(ids(kept)).size < 2 ? null : kept;
 }
+
+/** An abstract cut to size in the middle: its opening says who was studied and how, its end what was found. */
+const reading = (t) => (t.length <= 1600 ? t : `${clip(t.slice(0, 450), 450)} … ${t.slice(-1150).replace(/^\S*\s/, '')}`);
 
 const reference = (p) => `PMID ${p.pmid}${p.doi ? `, DOI ${p.doi}` : ''}${p.nct?.length ? `, ${p.nct.slice(0, 2).join(', ')}` : ''} (${p.year}, ${p.role}, ${p.journal}): ${clip(p.title, 150)}`;
 
@@ -89,13 +99,13 @@ export async function designsAnswer(question) {
   const records = await articlesFor(picked.map((p) => `${p.pmid}[uid]`).join(' OR '), picked.length);
   const papers = picked.map((p) => ({ ...p, ...records.find((r) => r.pmid === p.pmid) })).map((p) => ({ ...p, doi: p.doi ?? p.epmcDoi })).filter((p) => p.abstract?.length > 150);
   if (papers.length < 2) return null;
-  const docs = papers.map((p) => `PMID ${p.pmid} (${p.year}, ${p.role}, ${p.journal}): ${p.title}\n${clip(p.abstract, 2300)}`).join('\n\n');
+  const docs = papers.map((p) => `PMID ${p.pmid} (${p.year}, ${p.role}, ${p.journal}): ${p.title}\n${reading(p.abstract)}`).join('\n\n');
   const messages = [{ role: 'system', content: WRITE }, { role: 'user', content: `Question: ${question}\n\n${docs}` }];
-  let reply = await chat(messages, { timeoutMs: 15000, maxTokens: 2500 });
+  let reply = await chat(messages, { timeoutMs: 15000, maxTokens: 1900 });
   let answer = checkedAnswer(reply, papers);
   if (!answer) {
     console.error(`designs answer rejected: ${clip(reply, 200)}`);
-    reply = await chat([...messages, { role: 'assistant', content: reply }, { role: 'user', content: 'That reply cannot be used: it must be JSON {"answer": "..."}, cite findings as [PMID n] with the PMIDs given, and copy every figure exactly from an abstract. Reply again.' }], { timeoutMs: 9000, maxTokens: 2500 }).catch(() => '');
+    reply = await chat([...messages, { role: 'assistant', content: reply }, { role: 'user', content: 'That reply cannot be used: it must be JSON {"answer": "..."}, cite findings as [PMID n] with the PMIDs given, and copy every figure exactly from an abstract. Reply again.' }], { timeoutMs: 9000, maxTokens: 1900 }).catch(() => '');
     answer = checkedAnswer(reply, papers);
   }
   if (!answer) return null;
