@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkedAnswer, choose, comparesDesigns, planOf, searches } from '../src/intents/designs.js';
+import { checkedAnswer, choose, comparesDesigns, planOf, reading, searches } from '../src/intents/designs.js';
 import { evidenceTerms } from '../src/intents/literature.js';
 
 const Q = 'Did observational and randomised evidence agree on postmenopausal oestrogen plus progestin and heart disease? Support your answer with identifiers (DOI, PMID or NCT ID) and say how designs and findings differ.';
@@ -38,4 +38,10 @@ test('an answer may cite only papers it was given and figures they state', () =>
   const later = checkedAnswer(JSON.stringify({ answer: `They did not agree on heart disease. The trial found HR 1.29 [PMID 12117397]. The cohort found RR 0.61 [PMID 11119394]. Another found 0.44 [PMID 11119394]. ${'The designs differed. '.repeat(5)}` }), papers);
   assert.ok(later.includes('1.29') && !later.includes('0.44'));
   assert.equal(checkedAnswer(say('HR 1.29 [PMID 12117398], RR 0.61 [PMID 11119394].'), papers), null);
+});
+
+test('a shortened abstract keeps the result on the outcome asked about before results on others', () => {
+  const abstract = `Objective: to test it. Design: blinded trial. Setting: clinics. ${'Background detail follows here. '.repeat(20)}The primary outcome did not differ (relative hazard 0.99). ${'More detail here. '.repeat(30)}Total mortality did not differ (relative hazard 1.08). It did not help. Do not start it.`;
+  const r = reading({ abstract }, ['heart disease'], 260);
+  assert.ok(r.includes('0.99') && r.endsWith('Do not start it.') && r.length <= 260);
 });
