@@ -84,7 +84,7 @@ export function parseCitation(claim) {
   const title = quotedTitle(s, 3);
   const rest = s.replace(/[“"][^“”"]*[”"]/g, ' " ').replace(DOI, ' ').replace(PMID, ' ');
   const published = /\b(?:published|appeared|authored|written)\b/i.test(rest);
-  if (!((title && (doi || pmid || published)) || ((doi || pmid) && published)) || FINDS.test(rest)) return null;
+  if (!((title && (doi || pmid || published)) || ((doi || pmid) && published) || (doi && pmid)) || FINDS.test(rest)) return null;
   const author = rest.match(/^\s*(\p{Lu}[\p{L}'’-]+(?:[ -]\p{Lu}[\p{L}'’-]+)?)(?:,?\s+(?:\p{Lu}\.?-?){1,3}(?=[\s,.:;(])|,?\s+et\s+al\b)/u)?.[1]
     ?? rest.match(/\b(?:by|authors?)\s+(?:Dr\.?\s+)?(?:(?:\p{Lu}\.?\s?|\p{Lu}[\p{L}'’-]+\s+){0,2})(\p{Lu}[\p{L}'’-]+)/u)?.[1] ?? null;
   const journal = rest.match(/\b(?:published|appeared|appears)\s+(?:online\s+|first\s+)?in\s+(?:the\s+journal\s+)?(\p{Lu}[^,.;()"]{2,80}?)(?=\s+(?:in|on|by|with|and has)\b|\s*(?:[,.;()"]|$))/u)?.[1].trim() ?? null;
@@ -122,6 +122,8 @@ export async function citationCheck(claim) {
   const [byDoi, byPmid] = await Promise.all([c.doi ? workByDoi(c.doi) : null, c.pmid ? articlesFor(`${c.pmid}[uid]`, 1).then((a) => a[0] ?? null) : null]);
   const w = byDoi ?? (c.title ? await workByTitle(c.title) : null) ?? (byPmid?.doi ? await workByDoi(byPmid.doi) : null);
   if (!w?.title || !w.doi) return null;
+  // a title given without quotation marks is found by the record's own title
+  if (!c.title && titleKey(claim).includes(titleKey(w.title))) c.title = w.title;
   const right = c.pmid ? (await pubmedOf(w.doi))?.pmid : null;
   const parts = compareCitation(c, w, byPmid, right);
   if (c.doi && !byDoi) parts.push({ part: 'DOI', ok: false, say: `DOI ${c.doi} is not in Crossref; the paper's DOI is ${w.doi}` });

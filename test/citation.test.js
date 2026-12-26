@@ -33,3 +33,8 @@ test('the title a journal question names', () => {
   assert.equal(askedTitle('In which journal was Highly accurate protein structure prediction with AlphaFold published?'), 'Highly accurate protein structure prediction with AlphaFold');
   assert.equal(askedTitle('Which psoriasis trials are recruiting in Germany?'), null);
 });
+
+test('a citation without quotation marks is still a citation', () => {
+  const c = parseCitation(`Asiminas A, ${T}, DOI 10.1016/j.xpro.2024.103334, PMID 39321002.`);
+  assert.deepEqual([c.author, c.title, c.pmid], ['Asiminas', null, '39321002']);
+});
