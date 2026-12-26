@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { outcomeQuestion, postedResult } from '../src/intents/outcome.js';
-import { isNested, titlesIn } from '../src/intents/background.js';
+import { isNested, nameIn, titlesIn } from '../src/intents/background.js';
 
 test('a question on how a company trial will turn out names the company and the drug', () => {
   assert.deepEqual(outcomeQuestion("Will Sanofi's Venglustat trial show efficacy?"), { sponsor: 'Sanofi', subject: 'Venglustat' });
@@ -24,4 +24,9 @@ test('a question that only describes its subject asks for articles by name', () 
   assert.ok(isNested('The Distribution of Industry act was passed by a man who was prime minister when?'));
   assert.ok(!isNested('Who was prime minister of the UK in 1950?'));
   assert.deepEqual(titlesIn('{"titles":["Hugh Dalton","Attlee ministry"]}'), ['Hugh Dalton', 'Attlee ministry']);
+});
+
+test('the name a question gives is found without its first word', () => {
+  assert.equal(nameIn('The Distribution of Industry act was passed by a man who was prime minister when?'), 'Distribution of Industry');
+  assert.equal(nameIn('Who directed the film that won?'), null);
 });

@@ -62,7 +62,7 @@ export async function wikipediaEvidence(claim, { query, lead = [] } = {}) {
     : [...new Set([...named.filter(Boolean), ...(await search(claim, 3))])].slice(0, 4);
   if (lead.length) {
     const own = (await Promise.all(lead.map((t) => titleFor(t).catch(() => null)))).filter(Boolean);
-    titles.splice(0, titles.length, ...[...new Set([...own, ...titles])].slice(0, 5));
+    titles.splice(0, titles.length, ...[...new Set([...own, ...titles])].slice(0, 6));
   }
   const arts = (await Promise.all(titles.map((t) => articleText(t).catch(() => null)))).filter(Boolean);
   // a claim with figures about something named in it: the article's tables may be the only place that states them
@@ -74,7 +74,9 @@ export async function wikipediaEvidence(claim, { query, lead = [] } = {}) {
   for (const [re, extra] of DIMENSIONS) if (re.test(claim)) extra.forEach((w) => cw.add(w));
   return arts.map((a, k) => {
     const paras = a.text.split('\n').map((p) => p.trim()).filter((p) => p.length > 40);
-    const lead = clip(paras.slice(0, 2).join(' '), 900);
+    // the article on the very thing asked about is read further: who made it is rarely in its opening
+    if (lead.length && k === 0) return { title: `Wikipedia: ${a.title}`, url: a.url, text: clip(paras.join(' '), 3000) };
+    const opening = clip(paras.slice(0, 2).join(' '), 900);
     const scored = sentences(paras.slice(2).join(' '))
       .filter((s) => s.length > 30 && s.length < 500)
       .map((s) => ({ s, n: new Set(words(s).filter((w) => cw.has(w))).size }))
@@ -82,7 +84,7 @@ export async function wikipediaEvidence(claim, { query, lead = [] } = {}) {
       .sort((x, y) => y.n - x.n)
       .slice(0, 4)
       .map((x) => x.s);
-    return { title: `Wikipedia: ${a.title}`, url: a.url, text: [clip([lead, ...scored].join(' … '), 1800), tables[k]].filter(Boolean).join('\n') };
+    return { title: `Wikipedia: ${a.title}`, url: a.url, text: [clip([opening, ...scored].join(' … '), 1800), tables[k]].filter(Boolean).join('\n') };
   }).filter((e) => e.text.length > 60);
 }
 

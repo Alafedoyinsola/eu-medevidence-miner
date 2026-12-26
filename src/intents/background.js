@@ -7,6 +7,7 @@ import { arxivPapers } from '../sources/arxiv.js';
 import { openAlexPapers } from '../sources/openalex.js';
 import { crossrefPapers, crossrefStandards } from '../sources/crossref.js';
 import { topicOf } from './literature.js';
+import { search } from '../sources/wikipedia.js';
 import { splitCites, wikipediaEvidence } from './llmverdict.js';
 
 const SYSTEM = `You answer a research question using only the numbered passages given.
@@ -170,9 +171,23 @@ export const isNested = (q) => NESTED.test(q);
 export function titlesIn(reply) {
   try { return [...new Set(JSON.parse(String(reply).replace(/<think>[\s\S]*?<\/think>/g, '').match(/\{[\s\S]*\}/)[0]).titles.map((t) => String(t).trim()).filter((t) => t && t.length < 90))].slice(0, 4); } catch { return []; }
 }
-/** The articles such a question needs, by name; they are still fetched and read before anything is said. */
+/** The longest name a question gives: "Distribution of Industry" in "The Distribution of Industry act was passed by ...". */
+export const nameIn = (q) => (String(q).match(/\b\p{Lu}[\p{L}\d'’-]*(?:\s+(?:(?:of|the|de|van|von|da|and|&|for|in)\s+){0,2}\p{Lu}[\p{L}\d'’-]*)+/gu) ?? [])
+  .map((n) => n.replace(/^(?:The|A|An|In|Who|What|Which|When|Where|Was|Is|Did|Does)\s+(?:of\s+)?/, '')).filter((n) => /\s/.test(n)).sort((a, b) => b.length - a.length)[0] ?? null;
+
+/** The articles such a question needs: on what it names, and those that join that name to the rest of what is asked. */
 async function neededTitles(question) {
-  if (!llmEnabled() || !isNested(question)) return [];
+  if (!isNested(question)) return [];
+  const name = nameIn(question);
+  const rest = keyWords(question.replace(name ?? '', ' ')).replace(/\b(?:man|woman|person|someone|act)\b/gi, ' ').replace(/[^\p{L}\p{N}\s-]/gu, ' ').replace(/\s+/g, ' ').trim();
+  const [own, joined, said] = await Promise.all([
+    name ? search(`"${name}"`, 1).catch(() => []) : [],
+    name && rest ? search(`"${name}" ${rest}`, 3).catch(() => []) : [],
+    llmEnabled() ? askTitles(question) : [],
+  ]);
+  return [...new Set([...own, ...joined, ...said])].slice(0, 6);
+}
+async function askTitles(question) {
   return titlesIn(await chat([
     { role: 'system', content: 'Name the English Wikipedia articles needed to answer a question that takes several steps: the thing it names, and each person, work or place it only describes. Reply with JSON only: {"titles": ["...", "..."]}, 2 to 4 exact article titles, the most important first.' },
     { role: 'user', content: question },
@@ -195,7 +210,7 @@ async function passages(question, unread, given = []) {
   // an evaluation needs both: what the thing is (articles) and what studies found about it (papers)
   if (wantsAssessment(question)) return [...kept.slice(0, 3), ...papers.slice(0, 4)];
   if (wantsSynthesis(question) && papers.length >= 3) return [...papers, ...kept.slice(0, 1)];
-  if (!RESEARCHY.test(question) && !given.length) return [...kept.slice(0, 4), ...papers].slice(0, 7);
+  if (!RESEARCHY.test(question) && !given.length) return [...kept.slice(0, lead.length ? 6 : 4), ...papers].slice(0, 7);
   return [...papers, ...kept].slice(0, 7);
 }
 
