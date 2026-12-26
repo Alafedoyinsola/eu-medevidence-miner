@@ -7,6 +7,7 @@ import { isrctnTrials } from '../sources/isrctn.js';
 import { ctgovTrials, worldTrials } from '../sources/ctgovsearch.js';
 import { NCT_QUESTION, nctAnswer } from './nctlookup.js';
 import { outcomeAnswer } from './outcome.js';
+import { designsAnswer } from './designs.js';
 import { fifaAnswer } from './fifaranking.js';
 import { namesNoCondition, registerCounts } from './registercounts.js';
 import { EUCT_QUESTION, euctAnswer } from './euctlookup.js';
@@ -51,6 +52,9 @@ async function runResearch(input) {
   // how a company's own trial will turn out: from its register entries and posted results
   const outcome = await outcomeAnswer(question).catch(() => null);
   if (outcome) return outcome;
+  // whether observational and randomised evidence agree: the main studies of each kind, side by side
+  const designs = await designsAnswer(question).catch((err) => { console.error(`designs answer failed: ${err.message}`); return null; });
+  if (designs) return designs;
   // which journal, year or authors a named paper has: from its bibliographic record
   const cite = await citationAnswer(question).catch(() => null);
   if (cite) return cite;

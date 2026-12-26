@@ -7,6 +7,9 @@ import { COHORT_TIER, findArticles, STUDY_TIER, TIERS } from '../sources/pubmed.
 // instructions and lead-ins that say how to answer, not what about
 const FIGURE = '(?:(?:statistical\\s+)?effect\\s+(?:sizes?|estimates?)|(?:9\\d\\s*%\\s*)?(?:CIs?|confidence\\s+intervals?)|(?:odds|hazard|risk)\\s+ratios?|relative\\s+risks?|p[- ]values?|(?:statistical|confidence)\\s+bounds?)';
 const INSTRUCTIONS = [
+  // "Support your answer with identifiers (DOI, PMID) and say how designs and findings differ."
+  /\b(?:please\s+)?(?:support|back(?:\s+up)?|justify)\s+(?:your|the|each|every)\s+(?:answers?|claims?|conclusions?|statements?)\s+(?:with|by|using)\b[^.?!]*[.?!]?/gi,
+  /\b(?:did|do|does)\s+(?:the\s+)?(?:observational|randomi[sz]ed|cohort)\s+(?:and|versus|vs\.?)\s+(?:the\s+)?(?:observational|randomi[sz]ed|cohort)\s+(?:evidence|studies|trials|data|findings|results)\s+(?:agree|disagree|differ|conflict)\s+(?:on|about|over|regarding|for)\s+/gi,
   // "Report the statistical effect size and 95% CI for X", "State the statistical bounds clearly."
   new RegExp(`\\b(?:please\\s+)?(?:report|state|give|provide|quote|find|list|include|what\\s+(?:is|are|was|were))\\s+(?:the\\s+)?(?:exact\\s+|reported\\s+|pooled\\s+)*${FIGURE}(?:\\s*(?:,|and|with|or|\\()+\\s*(?:the\\s+|its\\s+|their\\s+)?${FIGURE}\\)?)*\\s+(?:for|of|on|from|in)\\s+(?:the\\s+)?`, 'gi'),
   new RegExp(`(?:,?\\s*\\band\\s+)?\\b(?:please\\s+)?(?:report|state|give|provide|quote|include)\\s+(?:the\\s+)?(?:exact\\s+)?${FIGURE}(?:\\s*(?:,|and|with)+\\s*(?:the\\s+)?${FIGURE})*(?:\\s+(?:clearly|explicitly|exactly|precisely))?\\s*(?=[.?!]|$)[.?!]?`, 'gi'),
