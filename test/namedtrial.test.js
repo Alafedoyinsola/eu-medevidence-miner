@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ownPapers, trialNamed } from '../src/intents/namedtrial.js';
-import { citedQueries } from '../src/intents/literature.js';
+import { citedQueries, withRecent } from '../src/intents/literature.js';
 import { workIn } from '../src/intents/background.js';
 
 test('a trial known by its short name is recognised when its results are asked for', () => {
@@ -32,4 +32,12 @@ test('the most cited papers are searched by the subjects in their titles', () =>
 test('a named film leads to its own article', () => {
   assert.deepEqual(workIn('What nationality is the director of the film Parasite (2019)?'), ['Parasite (2019 film)', 'Parasite (film)', 'Parasite']);
   assert.equal(workIn('Which film won in 1994?'), null);
+});
+
+test('the newest much-cited review and trial are read beside the most cited old ones', () => {
+  const a = (pmid, year, tier) => ({ pmid, year, tier });
+  const ranked = [a('1', '2004', 0), a('2', '2009', 0), a('3', '2010', 1), a('4', '2022', 0), a('5', '2021', 1), a('6', '2025', 1)];
+  const cites = new Map([['1', 780], ['2', 771], ['3', 911], ['4', 49], ['5', 71]]);
+  assert.deepEqual(withRecent(ranked, cites, 4, 2026).map((x) => x.pmid), ['4', '5', '1', '2']);
+  assert.deepEqual(withRecent(ranked.slice(0, 2), cites, 4, 2026).map((x) => x.pmid), ['1', '2']);
 });

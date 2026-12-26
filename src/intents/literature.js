@@ -121,6 +121,17 @@ export const cohortFit = (a) => (FIGURES.test(a.abstract) ? 2 : 0)
 
 // who was given it and in what form: rarely in the titles of the main papers
 const ASIDE = /^(?:supplement\w*|therap\w+|treatments?|treating|older|elderly|aged|adults?|children|patients?|women|men|people|use|using|daily|dose\w*|intake|help\w*|better|good|safe\w*|work\w*|outcomes?|results?|benefit\w*|report\w*|affect\w*|impact\w*)$/;
+/**
+ * The best ranked papers with half the places kept for the newest much-cited ones, reviews first: the most
+ * cited papers of all are often old, and later, larger trials may have found something else.
+ */
+export function withRecent(ranked, cites, max, now = new Date().getFullYear()) {
+  const fresh = ranked.filter((a) => Number(a.year) >= now - 7 && cites.has(a.pmid)).sort((a, b) => a.tier - b.tier || cites.get(b.pmid) - cites.get(a.pmid));
+  const half = Math.ceil(max / 2);
+  // one review and one trial when there are both
+  const newest = [...new Set([fresh[0], fresh.find((a) => a.tier !== fresh[0]?.tier), ...fresh])].filter(Boolean).slice(0, half);
+  return [...newest, ...ranked.filter((a) => !newest.includes(a))].slice(0, max);
+}
 /** Europe PMC searches for the most cited reviews and trials with the question's subjects in the title: of all years, and of the last seven. */
 export function citedQueries(words, now = new Date().getFullYear()) {
   const own = words.filter((w) => !GENERIC.test(w) && !ASIDE.test(w)).slice(0, 3);
@@ -186,7 +197,7 @@ export async function literature(question, max = 4) {
     .filter((a) => a.score >= need).sort((x, y) => y.score - x.score || Number(y.year) - Number(x.year));
   if (!ranked.length) return null;
   // asked for cohort results: the cohorts themselves beside the reviews, not reviews alone
-  const picked = cohorts ? [...ranked.filter((a) => a.tier === 1 && FIGURES.test(a.abstract)).slice(0, Math.ceil(max / 2)), ...ranked.filter((a) => a.tier === 0)].slice(0, max) : ranked.slice(0, max);
+  const picked = cohorts ? [...ranked.filter((a) => a.tier === 1 && FIGURES.test(a.abstract)).slice(0, Math.ceil(max / 2)), ...ranked.filter((a) => a.tier === 0)].slice(0, max) : withRecent(ranked, cites, max);
   if (picked.length < max) picked.push(...ranked.filter((a) => !picked.includes(a)).slice(0, max - picked.length));
   return { articles: picked, count: Math.max(total, ranked.length), terms: words, cohorts, figures };
 }
@@ -214,9 +225,9 @@ export function describeLiterature(lit) {
 }
 
 const SUMMARY = `You answer a health research question from the numbered PubMed abstracts given, and nothing else.
-Write 1 to 3 plain sentences that answer the question directly (what the trials or reviews found, with effect sizes when the abstracts state them), citing each claim as [PMID n] using only the PMIDs given.
+Write 2 to 4 plain sentences that answer the question directly (what the trials or reviews found, with effect sizes when the abstracts state them), citing each claim as [PMID n] using only the PMIDs given.
 An association seen in a cohort is not a cause: word it as an association.
-If the abstracts do not answer the question, say so. When asked for figures, open with the one study that matches the population, intervention and outcome asked about: each group's rate, the effect size and both bounds of its confidence interval, what was compared, and its DOI when given; say whether the interval includes no effect. No advice, no outside facts.
+If the abstracts do not answer the question, say so. When studies differ, say so, give the newest reviews and largest trials first with their years, and do not rest the answer on older ones alone. When asked for figures, open with the one study that matches the population, intervention and outcome asked about: each group's rate, the effect size and both bounds of its confidence interval, what was compared, and its DOI when given; say whether the interval includes no effect. No advice, no outside facts.
 Reply as JSON: {"answer": "..."}`;
 
 /** A short direct answer written by the model from the articles' abstracts, or null. */
