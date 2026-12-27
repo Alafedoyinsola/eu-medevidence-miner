@@ -70,7 +70,7 @@ export async function fdaCheck(claim, unverified) {
   if (negated && use) for (const r of results) if (r.key === 'approved') r.ok = use.ok;
   const okCount = results.filter((r) => r.ok).length;
   let verdict;
-  if (okCount === results.length) verdict = results.some((r) => r.partialOnly) ? 'Mostly True' : 'True';
+  if (okCount === results.length) verdict = results.some((r) => r.partialOnly && !r.otherKind) ? 'Mostly True' : 'True';
   else if (okCount === 0) verdict = 'False';
   // "approved for type 1 diabetes" when the label says type 2: the claim is that approval, and it does not exist
   else if (!negated && results.some((r) => r.key === 'indication' && !r.ok && r.otherKind)) verdict = 'False';
