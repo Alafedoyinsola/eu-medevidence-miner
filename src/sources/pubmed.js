@@ -28,9 +28,12 @@ const text = (v) => {
   return Object.entries(v).filter(([k]) => !k.startsWith('@')).map(([, x]) => text(x)).join(' ');
 };
 
+// a withdrawn paper is no evidence; one asked about by name is still found by articlesFor, and said to be retracted
+const NOT_RETRACTED = 'NOT retracted publication[pt]';
+
 /** PMIDs for `query` under a publication-type filter, most relevant first. */
 async function search(query, filter, max) {
-  const term = encodeURIComponent(`${query} AND ${filter}`);
+  const term = encodeURIComponent(`${query} AND ${filter} ${NOT_RETRACTED}`);
   const r = await getJson('PubMed', `${EU}/esearch.fcgi?db=pubmed&retmode=json&sort=relevance&retmax=${max}&${TOOL}&term=${term}`);
   return { ids: r.esearchresult?.idlist ?? [], count: Number(r.esearchresult?.count ?? 0) };
 }
@@ -93,7 +96,7 @@ const ANIMAL = /\b(?:mice|mouse|rats?|murine|animal|in vitro|in vivo|livestock|p
 const NARROW = /\b(?:(?:in|among|for) (?:\w+ )?(?:patients|people|persons|men|women|children|athletes|survivors) (?:with|and)?|patients|survivors|-related lymphedema|replacing|replacement|extracts?|ozone|performance|biomarker)\b/i;
 export async function healthReviewsFor(subject, max = 4, now = new Date().getFullYear()) {
   const c = subject.replace(/["()[\]]/g, ' ').trim();
-  const tail = ' AND hasabstract NOT (comment[pt] OR letter[pt] OR editorial[pt])';
+  const tail = ' AND hasabstract NOT (comment[pt] OR letter[pt] OR editorial[pt] OR retracted publication[pt])';
   const kind = c.split(/\s+/).at(-1);
   const [wide, pooled] = await Promise.all([
     // an overview may be titled by the wider word: "Tea consumption and health outcomes" treats green tea

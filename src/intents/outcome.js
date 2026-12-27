@@ -71,7 +71,7 @@ export async function outcomeAnswer(question) {
   const ws = ask.subject.split(/\s+/);
   const [found, arts] = await Promise.all([
     sponsorTrials(ask),
-    articlesFor(`${ws.map((w) => `${w}[ti]`).join(' AND ')} AND (clinical trial[pt] OR randomized controlled trial[pt])`, 3).catch(() => null),
+    articlesFor(`${ws.map((w) => `${w}[ti]`).join(' AND ')} AND (clinical trial[pt] OR randomized controlled trial[pt]) NOT retracted publication[pt]`, 3).catch(() => null),
   ]);
   if (!found) return null;
   const today = new Date().toISOString().slice(0, 10);

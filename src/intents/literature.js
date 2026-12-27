@@ -226,6 +226,7 @@ export async function literature(question, max = 4) {
     lists.flat().forEach((p) => cites.set(p.pmid, p.cites));
     const missing = [...cites.keys()].filter((id) => !seen.has(id));
     for (const a of missing.length ? await articlesFor(missing.map((id) => `${id}[uid]`).join(' OR '), 12).catch(() => []) : []) {
+      if (a.types.some((t) => /^retracted publication$/i.test(t))) continue;
       const review = a.types.some((t) => /meta-analysis|systematic review/i.test(t));
       if (a.abstract.length > 150) seen.set(a.pmid, { ...a, kind: TIERS[review ? 0 : 1].kind, tier: review ? 0 : 1 });
     }

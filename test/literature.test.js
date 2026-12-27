@@ -180,3 +180,16 @@ test('a study summary does not gain a unit its abstract lacks', async () => {
   const said = await summarise('Does X shorten colds?', lit, async () => '{"answer": "A 2020 meta-analysis found relief came 15.84 days sooner with X [PMID 111]."}');
   assert.match(said, /15\.84 \(unit not stated\) sooner/);
 });
+
+test('a retracted paper is left out of searches, and said to be retracted when named', async () => {
+  const { findArticles, TIERS } = await import('../src/sources/pubmed.js');
+  const { paperAnswer } = await import('../src/intents/paperlookup.js');
+  const real = globalThis.fetch; const asked = [];
+  globalThis.fetch = async (u) => { asked.push(decodeURIComponent(String(u))); return new Response(/esearch/.test(String(u)) ? '{"esearchresult":{"idlist":["777001"],"count":"1"}}' : '<PubmedArticleSet><PubmedArticle><MedlineCitation><PMID>777001</PMID><Article><ArticleTitle>Glimmerol for colds</ArticleTitle><Abstract><AbstractText>Glimmerol helped by 20%.</AbstractText></Abstract><PublicationTypeList><PublicationType>Journal Article</PublicationType><PublicationType>Retracted Publication</PublicationType></PublicationTypeList></Article></MedlineCitation></PubmedArticle></PubmedArticleSet>'); };
+  try {
+    await findArticles('glimmerol', TIERS[0]);
+    assert.ok(asked.some((u) => /esearch.*NOT retracted publication\[pt\]/.test(u)));
+    const r = await paperAnswer('What did PMID 777001 find?', null, { pmid: '777001' });
+    assert.match(r.answer, /^This paper has been RETRACTED/);
+  } finally { globalThis.fetch = real; }
+});

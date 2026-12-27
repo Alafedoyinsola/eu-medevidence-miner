@@ -64,6 +64,7 @@ export async function paperAnswer(question, chat = null, named = namedPaper(ques
   const asksDesign = /\b(?:randomi[sz]\w*|rct|observational|study design|type of study|design of)\b/i.test(question);
   const cite = `${a.authors[0] ?? 'Unnamed authors'}${a.authors.length > 1 ? ' et al.' : ''}, "${a.title.replace(/\.$/, '')}", ${a.journal}, ${a.year} (PMID ${a.pmid}${a.doi ? `, DOI ${a.doi}` : ''})`;
   const parts = [];
+  if (a.types.some((t) => /^retracted publication$/i.test(t))) parts.push(`This paper has been RETRACTED (PubMed lists PMID ${a.pmid} as a retracted publication), so its findings should not be relied on.`);
   if (asksDesign && design) {
     const verdict = /\bobservational\b/i.test(question) && !/randomi[sz]|\brct\b/i.test(question)
       ? (design.randomised === false ? 'Yes. ' : 'No. ') : design.randomised === null ? 'It is not itself a randomised trial. ' : design.randomised ? 'Yes, it was randomised. ' : 'No, it was not randomised. ';
