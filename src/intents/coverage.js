@@ -20,5 +20,5 @@ export function coverage(phrase, text) {
   if (!terms.length) return null;
   const hay = norm(text);
   const hit = terms.filter((t) => hay.includes(t) || hay.includes(stem(t)));
-  return { phrase: phrase.trim(), terms, hit, covered: hit.length / terms.length >= 0.75 && sameKind(phrase, text), partial: hit.length > 0 };
+  return { phrase: phrase.trim(), terms, hit, covered: hit.length / terms.length >= 0.75 && sameKind(phrase, text), partial: hit.length > 0, kind: sameKind(phrase, text) };
 }

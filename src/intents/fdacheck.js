@@ -61,7 +61,7 @@ export async function fdaCheck(claim, unverified) {
     if (text) {
       sources.push(label.url);
       const cov = coverage(indM[1], text);
-      if (cov) results.push({ key: 'indication', ok: cov.covered === !negated, partialOnly: !cov.covered && cov.partial, detail: `FDA label indications (${label.brand ?? name}): "${clip(text, 240)}"`, phrase: cov.phrase });
+      if (cov) results.push({ key: 'indication', ok: cov.covered === !negated, partialOnly: !cov.covered && cov.partial, otherKind: !cov.kind, detail: `FDA label indications (${label.brand ?? name}): "${clip(text, 240)}"`, phrase: cov.phrase });
     }
   }
 
@@ -69,6 +69,8 @@ export async function fdaCheck(claim, unverified) {
   let verdict;
   if (okCount === results.length) verdict = results.some((r) => r.partialOnly) ? 'Mostly True' : 'True';
   else if (okCount === 0) verdict = 'False';
+  // "approved for type 1 diabetes" when the label says type 2: the claim is that approval, and it does not exist
+  else if (!negated && results.some((r) => r.key === 'indication' && !r.ok && r.otherKind)) verdict = 'False';
   // approved, but in another year or for another indication: the specific claim is wrong
   else verdict = results.find((r) => r.key === 'approved')?.ok ? 'Mostly False' : 'Mixed';
 
