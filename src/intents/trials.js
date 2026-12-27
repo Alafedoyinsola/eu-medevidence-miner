@@ -6,6 +6,7 @@ import { ctisTrials } from '../sources/ctis.js';
 import { isrctnTrials } from '../sources/isrctn.js';
 import { ctgovTrials, worldTrials } from '../sources/ctgovsearch.js';
 import { NCT_QUESTION, nctAnswer } from './nctlookup.js';
+import { ISRCTN_QUESTION, isrctnAnswer } from './isrctnlookup.js';
 import { outcomeAnswer } from './outcome.js';
 import { designsAnswer } from './designs.js';
 import { fifaAnswer } from './fifaranking.js';
@@ -47,6 +48,11 @@ async function runResearch(input) {
   if (EUCT_QUESTION.test(question)) {
     const e = await euctAnswer(question);
     if (e) return e;
+  }
+  // a trial named by its ISRCTN number: answered from its own record
+  if (ISRCTN_QUESTION.test(question)) {
+    const i = await isrctnAnswer(question).catch((err) => { console.error(`ISRCTN lookup failed: ${err.message}`); return null; });
+    if (i) return i;
   }
   // "that release" with nothing attached or named: said plainly, not searched for
   const missing = missingAnswer(question);

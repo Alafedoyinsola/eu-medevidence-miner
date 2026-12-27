@@ -30,6 +30,44 @@ const STATUS_OK = {
   ended: (s) => /completed|stopped/i.test(s),
 };
 
+/** One record of the register, in this service's own field names. */
+function record({ trial: t, sponsor }, today) {
+  const p = t.participants ?? {};
+  const ivs = t.interventions?.intervention ?? [];
+  const phaseText = [...new Set(ivs.map((i) => txt(i.phase)).filter(Boolean))].join('; ') || null;
+  const id = `ISRCTN${txt(t.isrctn)}`;
+  return {
+    registry: 'ISRCTN',
+    id,
+    title: txt(t.trialDescription?.title),
+    sponsor: (Array.isArray(sponsor) ? sponsor : [sponsor]).map((x) => txt(x?.organisation)).filter(Boolean).join('; ') || null,
+    condition: (t.conditions?.condition ?? []).map((c) => txt(c.description)).filter(Boolean).join('; ') || null,
+    phase: phaseText,
+    phases: phasesIn(phaseText ?? ''),
+    status: statusOf(p, today),
+    countries: [...new Set((p.recruitmentCountries?.country ?? []).map(txt).filter(Boolean))],
+    design: txt(t.trialDesign?.secondaryStudyDesign) || txt(t.trialDesign?.primaryStudyDesign),
+    interventions: ivs.map((i) => txt(i.drugNames) || txt(i.interventionType)).filter(Boolean).join('; ') || null,
+    enrolment: Number(txt(p.totalFinalEnrolment)) || Number(txt(p.targetEnrolment)) || null,
+    recruitment_start: day(p.recruitmentStart),
+    recruitment_end: day(p.recruitmentEnd),
+    overall_end: day(t.trialDesign?.overallEndDate),
+    eudract: txt(t.externalRefs?.eudraCTNumber) || null,
+    nct: txt(t.externalRefs?.clinicalTrialsGovNumber) || null,
+    last_updated: day(t['@lastUpdated']),
+    url: `https://www.isrctn.com/${id}`,
+  };
+}
+
+/** The record of one trial by its ISRCTN number, or null when the register has none. */
+export async function isrctnByNumber(id) {
+  const digits = id.replace(/\D/g, '');
+  const doc = await cached(`isrctnid|${digits}`, 30 * 60_000, async () =>
+    xml.parse(await getText(SOURCE, `https://www.isrctn.com/api/query/format/default?q=ISRCTN${digits}&limit=10`, { timeoutMs: 12000 })));
+  const hit = (doc.allTrials?.fullTrial ?? []).find((f) => txt(f.trial?.isrctn) === digits);
+  return hit ? record(hit, new Date().toISOString().slice(0, 10)) : null;
+}
+
 export async function isrctnTrials({ term, countries = [], phases = [], status = null }) {
   const today = new Date().toISOString().slice(0, 10);
   const words = term.replace(/["()]/g, ' ').trim();
@@ -51,32 +89,7 @@ export async function isrctnTrials({ term, countries = [], phases = [], status =
   const fetched = docs.reduce((n, d) => n + (d.allTrials?.fullTrial?.length ?? 0), 0);
   const seen = new Set();
   const all = docs.flatMap((d) => d.allTrials?.fullTrial ?? []).filter(({ trial: t }) => !seen.has(txt(t.isrctn)) && seen.add(txt(t.isrctn)));
-  let trials = all.map(({ trial: t }) => {
-    const p = t.participants ?? {};
-    const ivs = t.interventions?.intervention ?? [];
-    const phaseText = [...new Set(ivs.map((i) => txt(i.phase)).filter(Boolean))].join('; ') || null;
-    const id = `ISRCTN${txt(t.isrctn)}`;
-    return {
-      registry: 'ISRCTN',
-      id,
-      title: txt(t.trialDescription?.title),
-      condition: (t.conditions?.condition ?? []).map((c) => txt(c.description)).filter(Boolean).join('; ') || null,
-      phase: phaseText,
-      phases: phasesIn(phaseText ?? ''),
-      status: statusOf(p, today),
-      countries: [...new Set((p.recruitmentCountries?.country ?? []).map(txt).filter(Boolean))],
-      design: txt(t.trialDesign?.secondaryStudyDesign) || txt(t.trialDesign?.primaryStudyDesign),
-      interventions: ivs.map((i) => txt(i.drugNames) || txt(i.interventionType)).filter(Boolean).join('; ') || null,
-      enrolment: Number(txt(p.totalFinalEnrolment)) || Number(txt(p.targetEnrolment)) || null,
-      recruitment_start: day(p.recruitmentStart),
-      recruitment_end: day(p.recruitmentEnd),
-      overall_end: day(t.trialDesign?.overallEndDate),
-      eudract: txt(t.externalRefs?.eudraCTNumber) || null,
-      nct: txt(t.externalRefs?.clinicalTrialsGovNumber) || null,
-      last_updated: day(t['@lastUpdated']),
-      url: `https://www.isrctn.com/${id}`,
-    };
-  });
+  let trials = all.map((f) => record(f, today));
   if (countries.length) trials = trials.filter((t) => t.countries.some((c) => countryMatches(c, countries)));
   if (phases.length) trials = trials.filter((t) => t.phases.some((ph) => phases.includes(ph)));
   if (status && STATUS_OK[status]) trials = trials.filter((t) => STATUS_OK[status](t.status));

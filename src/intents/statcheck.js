@@ -163,10 +163,53 @@ async function valueCheck(claim) {
   };
 }
 
+const THAN = /\b(?:(lower|less|smaller|fewer|shorter|below)|(higher|greater|more|larger|bigger|longer|above))\b[^.;]*?\b(?:than|that of)\b/i;
+
+/** { indicator, year, less, at } from "the fertility rate in A was lower than in B in 2000", or null. `at` is where its "than" ends. */
+export function compareClaim(claim) {
+  const years = [...new Set(claim.match(/\b(?:19[6-9]\d|20[0-4]\d)\b/g) ?? [])];
+  const than = claim.match(THAN);
+  if (years.length !== 1 || !than) return null;
+  const hit = INDICATORS.find(([re]) => re.test(claim));
+  if (!hit || hit[2]?.test(claim) || MONTHS.test(claim)) return null;
+  // a size, a negation or a mixed direction is another claim
+  const rest = claim.replace(years[0], ' ').replace(/\bper [\d,]+/gi, ' ').replace(/under[- ]?5/gi, ' ');
+  if (/\d|\b(?:not|never|no|nor|isn.t|wasn.t|twice|double|half|times|triple|(?:much|far|slightly|significantly|considerably|substantially)|PPP|forecast\w*|project\w*|expected)\b/i.test(rest)) return null;
+  return { indicator: hit[1], year: Number(years[0]), less: Boolean(than[1]), at: than.index + than[0].length };
+}
+
+async function compareCheck(claim) {
+  const s = compareClaim(claim);
+  if (!s) return null;
+  const places = await countriesIn(claim);
+  if (places.length !== 2) return null;
+  const text = claim.toLowerCase();
+  const kept = new Set(places.flatMap((p) => p.names).flatMap((n) => n.split(/[^\p{L}'’&]+/u)));
+  if ((claim.match(/\b\p{Lu}[\p{L}&'’]*/gu) ?? []).map((w) => w.replace(/['’]s$/, '')).some((w) => !COMMON.test(w) && !kept.has(w.toLowerCase()))) return null;
+  if (PART.test(places.flatMap((p) => p.names).reduce((t, n) => t.replaceAll(n, ' '), text))) return null;
+  const at = (p) => Math.min(...p.names.map((n) => text.indexOf(n)).filter((i) => i >= 0));
+  const [a, b] = [...places].sort((x, y) => at(x) - at(y));
+  // "A was lower than B": one named on each side, otherwise which is compared with which is not certain
+  if (!(at(a) < s.at && at(b) > s.at)) return null;
+  const [ra, rb] = await Promise.all([a, b].map((p) => wbSeries(p.id, s.indicator, s.year, s.year)));
+  const va = ra.values[s.year]; const vb = rb.values[s.year];
+  if (va == null || vb == null) return null;
+  const unit = /\.(?:ZS|ZG)$/.test(s.indicator) ? '%' : '';
+  // small figures keep three decimals: 1.999 births per woman is not 2
+  const fig = (v) => `${show(va) === show(vb) && va !== vb ? v : Math.abs(v) < 10 ? Number(v.toFixed(3)) : show(v)}${unit}`;
+  const verdict = (s.less ? va < vb : va > vb) ? 'True' : 'False';
+  const how = va === vb ? 'the same as' : va < vb ? 'lower than' : 'higher than';
+  const reasoning = `The claim is ${verdict.toLowerCase()}: in ${s.year}, ${ra.name.replace(/^([A-Z])(?=[a-z])/, (c) => c.toLowerCase())}: ${fig(va)} in ${a.name}, ${how} ${fig(vb)} in ${b.name.replace(/\.$/, '')}. World Bank, ${ra.name}, ${s.year}: ${a.name} ${fig(va)}; ${b.name} ${fig(vb)}${ra.updated ? ` (data updated ${ra.updated})` : ''}.`;
+  return {
+    claim, verdict, brief: clip(`${verdict}: ${s.year}: ${a.name} ${fig(va)}, ${b.name} ${fig(vb)}`, 80), answer: `${verdict}. ${reasoning}`, reasoning,
+    sources: [`https://data.worldbank.org/indicator/${s.indicator}?locations=${a.id}-${b.id}`, `https://api.worldbank.org/v2/country/${a.id};${b.id}/indicator/${s.indicator}?format=json&date=${s.year}`], noRewrite: true,
+  };
+}
+
 /** A verdict on a rise or fall; an Unverified answer carrying the figures when more is claimed; or null. */
 export async function statCheck(claim) {
   const s = statClaim(claim);
-  if (!s) return valueCheck(claim);
+  if (!s) return (await compareCheck(claim)) ?? valueCheck(claim);
   const places = await countriesIn(claim);
   if (places.length !== 1) return null;
   const [place] = places;
