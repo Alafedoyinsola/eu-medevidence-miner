@@ -255,14 +255,18 @@ export function keySentences(question, ev) {
 }
 
 // laboratory units: a figure means something else entirely in the wrong one
-const UNIT = /(\d)\s*(mmol\/l|[µμ]mol\/l|mg\/dl|g\/dl|ng\/ml|pg\/ml|mg\/l|iu\/l)(?![\p{L}\d])/giu;
 const flat = (u) => low(u).replace(/μ/g, 'µ').replace(/[\s\u2009\u202f]/g, '').replace(/([a-zµ]+)[·.]?l(?:-1|−1|⁻¹)/g, '$1/l');
-/** The answer without a unit that the passages it cites in that sentence never use. */
+/** The answer without a unit that the cited passage does not give in the sentence stating that figure. */
 export function ownUnits(answer, ev) {
+  const minus = (x) => x.replace(/[−–‑]/g, '-').replace(/(\d)·(\d)/g, '$1.$2');
   return answer.split(/(?<=\]\.?)\s+(?=[A-Z])/).map((s) => {
     const cited = [...s.matchAll(/\[(\d+)\]/g)].map((m) => ev[m[1] - 1]).filter(Boolean);
-    const text = flat((cited.length ? cited : ev).map((e) => `${e.title} ${e.text}`).join(' '));
-    return s.replace(UNIT, (all, d, u) => (text.includes(flat(u)) ? all : `${d} (unit not stated)`));
+    const said = (cited.length ? cited : ev).flatMap((e) => minus(`${e.title}. ${e.text}`).split(/(?<=[a-z\d)\]%][.!?;])\s+(?=[A-Z])/));
+    return s.replace(/(\d+(?:\.\d+)?)\s*(mmol\/l|[µμ]mol\/l|mg\/dl|g\/dl|ng\/ml|pg\/ml|mg\/l|iu\/l)(?![\p{L}\d])/giu, (all, n, u) => {
+      const at = said.filter((x) => new RegExp(`(?<![\\d.])${n.replace('.', '\\.')}(?!\\.?\\d)`).test(x));
+      // a figure worked out or rounded by the model is in no sentence: the unit must at least be used somewhere
+      return (at.length ? at : said).some((x) => flat(x).includes(flat(u))) ? all : `${n} (unit not stated)`;
+    });
   }).join(' ');
 }
 

@@ -164,3 +164,8 @@ test('a unit the cited passage never gives is not passed on', () => {
   const ev = [{ title: 'A', text: 'fasting blood glucose (WMD, -1.3, 95% CI -2.09 to -0.51)' }, { title: 'B', text: 'LDL fell by 4.55 mg/dL and glucose by 0.4 mmol L-1' }];
   assert.equal(ownUnits('Glucose fell (WMD = -1.3 mmol/L) [1]. LDL fell by 4.55 mg/dL and glucose by 0.4 mmol/L [2].', ev), 'Glucose fell (WMD = -1.3 (unit not stated)) [1]. LDL fell by 4.55 mg/dL and glucose by 0.4 mmol/L [2].');
 });
+
+test('a unit given only for another figure of the same study is not borrowed', () => {
+  const ev = [{ title: 'A', text: 'There was an effect on fasting blood glucose (WMD, −1.3, 95% CI −2.09 to −0.51). Cholesterol fell by −4.93 mg/dL.' }];
+  assert.equal(ownUnits('Glucose fell (WMD -1.3 mg/dL) and cholesterol fell (WMD -4.93 mg/dL) [1].', ev), 'Glucose fell (WMD -1.3 (unit not stated)) and cholesterol fell (WMD -4.93 mg/dL) [1].');
+});
