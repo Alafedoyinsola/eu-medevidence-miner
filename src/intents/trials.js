@@ -21,6 +21,7 @@ import { missingAnswer } from './missing.js';
 import { namedTrialAnswer } from './namedtrial.js';
 
 const SHOW = 12;
+const HISTORY = /^\s*(?:who (?:was|were|is|first|discovered|invented|developed|isolated|proposed|coined|described|introduced|won|founded|identified|synthesi[sz]ed|created|wrote)|when (?:was|were|did)|(?:in|on) (?:which|what) (?:year|date|decade|century|country|city)|where (?:was|were))\b/i;
 const iso = (c) => (c === '*EU' ? 'EU' : COUNTRIES[c]?.[0] ?? c);
 const phaseLabel = (ps) => (ps.length ? `phase ${ps.length > 1 && ps.every((p, i) => i === 0 || p === ps[i - 1] + 1) ? `${ps[0]}-${ps.at(-1)}` : ps.join('/')}` : 'any phase');
 
@@ -79,6 +80,11 @@ async function runResearch(input) {
   // one paper named by author, PMID or DOI: answered from its own record
   const paper = await paperAnswer(question, llmEnabled() ? chat : null).catch(() => null);
   if (paper) return paper;
+  // "Who discovered the structure of insulin, and when?": history, not evidence, even on a health subject
+  if (HISTORY.test(question) && !/\b(?:trials?|recruit\w*|enrol\w*|sponsor\w*|evidence|meta-?analys\w*|pmids?)\b/i.test(question)) {
+    const past = await backgroundAnswer(question, []).catch(() => null);
+    if (past?.modelWritten) return { answer: past.text, brief: clip(`wiki+ans ${past.sources.length}: ${question}`, 80), source_count: past.sources.length, sources: past.sources, parsed: null, as_of: new Date().toISOString().slice(0, 10), ctis: null, isrctn: null };
+  }
   const q = parseTrialQuestion(topicOf(question));
   // places or phases but no condition: a question about the registers themselves
   if (q.countries.length && /\b(?:trials?|stud(?:y|ies)|registr\w*|registers?)\b/i.test(question) && namesNoCondition(q.condition)) {

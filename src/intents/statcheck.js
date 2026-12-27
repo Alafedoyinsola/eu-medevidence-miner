@@ -14,6 +14,21 @@ const INDICATORS = [
   [/maternal mortality/i, 'SH.STA.MMRT'],
   [/infant mortality/i, 'SP.DYN.IMRT.IN'],
   [/(?:under[- ]?(?:5|five)|child) mortality/i, 'SH.DYN.MORT'],
+  [/(?:adolescent|teen\w*) (?:fertility|birth)/i, 'SP.ADO.TFRT'],
+  [/\b(?:CO2|CO₂|carbon dioxide|carbon) emissions?\b.*\bper (?:capita|person|head)|\bper[- ](?:capita|person)\b.*\b(?:CO2|CO₂|carbon dioxide|carbon) emissions?/i, 'EN.GHG.CO2.PC.CE.AR5'],
+  [/crude birth rate|birth rate/i, 'SP.DYN.CBRT.IN', /adolescent|teen/i],
+  [/crude death rate/i, 'SP.DYN.CDRT.IN'],
+  [/suicide (?:mortality )?rate/i, 'SH.STA.SUIC.P5', /\b(?:women|men|female|male|age-standardi[sz]ed)\b/i],
+  [/HIV prevalence|prevalence of HIV/i, 'SH.DYN.AIDS.ZS', /\b(?:women|men|female|male|young|youth)\b/i],
+  [/diabetes prevalence|prevalence of diabetes/i, 'SH.STA.DIAB.ZS'],
+  [/prevalence of stunting|stunting (?:rate|prevalence)/i, 'SH.STA.STNT.ZS'],
+  [/(?:tobacco|smoking) (?:use|prevalence|rate)|prevalence of (?:current )?(?:tobacco|smoking)/i, 'SH.PRV.SMOK', /\b(?:women|men|female|male)\b/i],
+  [/alcohol consumption per/i, 'SH.ALC.PCAP.LI', /\b(?:women|men|female|male)\b/i],
+  [/(?:DPT|DTP3?) (?:immuni[sz]ation|vaccination|coverage)/i, 'SH.IMM.IDPT'],
+  [/births attended by skilled/i, 'SH.STA.BRTC.ZS'],
+  [/basic drinking water/i, 'SH.H2O.BASW.ZS'],
+  [/literacy rate/i, 'SE.ADT.LITR.ZS', /\b(?:women|men|female|male|youth)\b/i],
+  [/(?:aged? )?65 (?:and|or) (?:above|over|older)|65\+/i, 'SP.POP.65UP.TO.ZS'],
   [/fertility rate|births per woman/i, 'SP.DYN.TFRT.IN', /adolescent|teen/i],
   [/youth unemployment/i, 'SL.UEM.1524.ZS'],
   [/unemployment/i, 'SL.UEM.TOTL.ZS', /\b(?:women|men|female|male|long-term)\b/i],
@@ -87,7 +102,7 @@ export function valueClaim(claim) {
   const hit = INDICATORS.find(([re]) => re.test(text));
   if (!hit || hit[2]?.test(text) || MONTHS.test(text) || /\b(?:PPP|core|food|forecast\w*|project\w*|expected)\b/i.test(text)) return null;
   // what is counted, not the figure: "per 1,000 live births", "under-5", "ages 15-24"
-  let rest = text.replace(/\b(?:19[6-9]\d|20[0-4]\d)\b/g, ' ')
+  let rest = text.replace(COUNTED, ' ').replace(/\b(?:19[6-9]\d|20[0-4]\d)\b/g, ' ')
     .replace(/\bper [\d,]+/gi, ' ').replace(/\bunder[- ]?(?:5|five)s?\b/gi, ' ')
     .replace(/\b(?:aged?|ages)\s+\d+\s*(?:[-–]|to)\s*\d+|\b15\+|\b15[-–]24\b/gi, ' ');
   // "at least" and "at most" take in the figure itself; read first, as "no more than" holds "more than"
@@ -113,7 +128,7 @@ export function valueClaim(claim) {
 
 // a part of the country, or a place inside it: the national figure does not answer the claim
 const PART = /\b(?:rural|city|province|provincial|region\w*|district|county|capital|northern|southern|eastern|western)\b/i;
-const COMMON = /^(?:above|below|over|under|more|less|fewer|higher|lower|greater|exceeding|exactly|precisely|about|around|roughly|nearly|almost|approximately|some|just|only|that|this|there|here|with|when|if|we|i|he|she|they|you|my|our|one|at|least|most|no|than|not|statement|brochure|article|leaflet|textbook|newspaper|website|blog|post|quote|source|sources|figure|value|number|level|live|deaths?|women|years?|statistics?|according|the|in|a|an|at|by|as|for|from|of|is|was|were|did|does|it|its|and|according|claim|fact|verify|check|true|false|student|report|data|world|bank|bank.s|ilo|wdi|un|gdp|us|usd|r&d|total|national|modell?ed|estimates?|estimated|rate|share|annual|year|people|percent|gini|index|development|indicators?|real|per|capita|life|expectancy|births?|mortality|infant|maternal|child|fertility|youth|unemployment|labou?r|force|participation|renewable|energy|electricity|access|internet|users?|population|growth|inflation|forest|area|land|agricultural|urban|consumer|prices?|exports?|imports?|remittances|foreign|direct|investment|health|military|expenditure|spending)$/i;
+const COMMON = /^(?:co|hiv|dpt|dtp|adolescent|teenage|suicide|prevalence|diabetes|tobacco|smoking|alcohol|literacy|crude|carbon|dioxide|emissions?|stunting|above|below|over|under|more|less|fewer|higher|lower|greater|exceeding|exactly|precisely|about|around|roughly|nearly|almost|approximately|some|just|only|that|this|there|here|with|when|if|we|i|he|she|they|you|my|our|one|at|least|most|no|than|not|statement|brochure|article|leaflet|textbook|newspaper|website|blog|post|quote|source|sources|figure|value|number|level|live|deaths?|women|years?|statistics?|according|the|in|a|an|at|by|as|for|from|of|is|was|were|did|does|it|its|and|according|claim|fact|verify|check|true|false|student|report|data|world|bank|bank.s|ilo|wdi|un|gdp|us|usd|r&d|total|national|modell?ed|estimates?|estimated|rate|share|annual|year|people|percent|gini|index|development|indicators?|real|per|capita|life|expectancy|births?|mortality|infant|maternal|child|fertility|youth|unemployment|labou?r|force|participation|renewable|energy|electricity|access|internet|users?|population|growth|inflation|forest|area|land|agricultural|urban|consumer|prices?|exports?|imports?|remittances|foreign|direct|investment|health|military|expenditure|spending)$/i;
 
 // births, deaths, health, energy and land: one UN or IEA estimate that every publisher repeats, so a near miss is a miss
 const SHARED = /^(?:SP\.DYN|SH\.(?!XPD)|EG\.|AG\.)/;
@@ -163,6 +178,8 @@ async function valueCheck(claim) {
   };
 }
 
+// digits that belong to the name of a figure
+const COUNTED = /\bCO2\b|\bDTP3\b|\b(?:aged? )?65\+|\b(?:aged? )?65 (?:and|or|years and) (?:above|over|older)\b/gi;
 const THAN = /\b(?:(lower|less|smaller|fewer|shorter|below)|(higher|greater|more|larger|bigger|longer|above))\b[^.;]*?\b(?:than|that of)\b/i;
 
 /** { indicator, year, less, at } from "the fertility rate in A was lower than in B in 2000", or null. `at` is where its "than" ends. */
@@ -173,7 +190,7 @@ export function compareClaim(claim) {
   const hit = INDICATORS.find(([re]) => re.test(claim));
   if (!hit || hit[2]?.test(claim) || MONTHS.test(claim)) return null;
   // a size, a negation or a mixed direction is another claim
-  const rest = claim.replace(years[0], ' ').replace(/\bper [\d,]+/gi, ' ').replace(/under[- ]?5/gi, ' ');
+  const rest = claim.replace(years[0], ' ').replace(COUNTED, ' ').replace(/\bper [\d,]+/gi, ' ').replace(/under[- ]?5/gi, ' ');
   if (/\d|\b(?:not|never|no|nor|isn.t|wasn.t|twice|double|half|times|triple|(?:much|far|slightly|significantly|considerably|substantially)|PPP|forecast\w*|project\w*|expected)\b/i.test(rest)) return null;
   return { indicator: hit[1], year: Number(years[0]), less: Boolean(than[1]), at: than.index + than[0].length };
 }

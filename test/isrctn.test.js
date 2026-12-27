@@ -18,6 +18,8 @@ test('with ISRCTN down the register is still named and nothing is made up', () =
 }));
 
 test('two countries compared in one year', async () => {
+  assert.equal(compareClaim('CO2 emissions per capita were lower in India than in China in 2018.').indicator, 'EN.GHG.CO2.PC.CE.AR5');
+  assert.equal(compareClaim('The adolescent fertility rate in Niger was higher than in Chad in 2015.').indicator, 'SP.ADO.TFRT');
   assert.equal(compareClaim('Fertility rate in Peru was not lower than in Chile in 2000.'), null);
   assert.equal(compareClaim('Fertility rate in Peru was twice higher than in Chile in 2000.'), null);
   await withFetch(async (u) => new Response(JSON.stringify(/indicator/.test(String(u))
@@ -28,4 +30,19 @@ test('two countries compared in one year', async () => {
     assert.equal((await statCheck('In 2000, the fertility rate in Iran was higher than in Micronesia, Fed. Sts.')).verdict, 'False');
     assert.equal(await statCheck('In 2000 Iran, Islamic Rep. and Micronesia, Fed. Sts. had a higher fertility rate than others.'), null);
   });
+});
+
+test('one kind of a disease is not another', async () => {
+  const { coverage } = await import('../src/intents/coverage.js');
+  const label = 'Metformin is indicated to improve glycemic control in adults with type 2 diabetes mellitus. Not for type 1 diabetes.';
+  assert.equal(coverage('the treatment of type 1 diabetes', label).covered, false);
+  assert.equal(coverage('the treatment of type 2 diabetes', label).covered, true);
+  assert.equal(coverage('type 2 diabetes', 'for adults with type 1 or type 2 diabetes mellitus').covered, true);
+  assert.equal(coverage('chronic hepatitis C', 'treatment of chronic hepatitis B virus infection').covered, false);
+});
+
+test('a summary citing a paper by DOI is kept', async () => {
+  const { usableSummary } = await import('../src/intents/literature.js');
+  assert.equal(usableSummary('{"answer": "Vitamin D did not lower fractures (DOI 10.1/x)."}', new Set(['35939577']), { '10.1/x': '35939577' }), 'Vitamin D did not lower fractures (PMID 35939577).');
+  assert.equal(usableSummary('{"answer": "Vitamin D did not lower fractures (DOI 10.1/y)."}', new Set(['35939577']), { '10.1/x': '35939577' }), null);
 });
