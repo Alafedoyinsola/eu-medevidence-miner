@@ -159,7 +159,7 @@ test('reviews of all health effects come before narrow trials and animal work', 
   try { assert.equal((await healthReviewsFor('testleaf'))[0].pmid, '3'); } finally { globalThis.fetch = real; }
 });
 
-import { ownUnits } from '../src/intents/background.js';
+import { ownUnits } from '../src/units.js';
 test('a unit the cited passage never gives is not passed on', () => {
   const ev = [{ title: 'A', text: 'fasting blood glucose (WMD, -1.3, 95% CI -2.09 to -0.51)' }, { title: 'B', text: 'LDL fell by 4.55 mg/dL and glucose by 0.4 mmol L-1' }];
   assert.equal(ownUnits('Glucose fell (WMD = -1.3 mmol/L) [1]. LDL fell by 4.55 mg/dL and glucose by 0.4 mmol/L [2].', ev), 'Glucose fell (WMD = -1.3 (unit not stated)) [1]. LDL fell by 4.55 mg/dL and glucose by 0.4 mmol/L [2].');
@@ -168,4 +168,15 @@ test('a unit the cited passage never gives is not passed on', () => {
 test('a unit given only for another figure of the same study is not borrowed', () => {
   const ev = [{ title: 'A', text: 'There was an effect on fasting blood glucose (WMD, −1.3, 95% CI −2.09 to −0.51). Cholesterol fell by −4.93 mg/dL.' }];
   assert.equal(ownUnits('Glucose fell (WMD -1.3 mg/dL) and cholesterol fell (WMD -4.93 mg/dL) [1].', ev), 'Glucose fell (WMD -1.3 (unit not stated)) and cholesterol fell (WMD -4.93 mg/dL) [1].');
+});
+
+test('a time unit the cited study never gives is not passed on', async () => {
+  const ev = [{ title: 'A', text: 'The time for amelioration (MD = -15.84, 95% CI (-17.02, -14.66)) was better.' }, { title: 'B', text: 'Colds were 1.3 days shorter. Mean age was 61.4.' }];
+  assert.equal(ownUnits('Symptoms eased –15.84 days sooner [1]. Colds were 1.3 days shorter, at a mean age of 61.4 years [2].\nIt took 12 weeks [1].', ev), 'Symptoms eased –15.84 (unit not stated) sooner [1]. Colds were 1.3 days shorter, at a mean age of 61.4 years [2].\nIt took 12 weeks [1].');
+});
+
+test('a study summary does not gain a unit its abstract lacks', async () => {
+  const lit = { articles: [{ pmid: '111', year: 2020, kind: 'meta-analysis', title: 'T', abstract: 'Time to relief (MD = -15.84) was better.' }] };
+  const said = await summarise('Does X shorten colds?', lit, async () => '{"answer": "A 2020 meta-analysis found relief came 15.84 days sooner with X [PMID 111]."}');
+  assert.match(said, /15\.84 \(unit not stated\) sooner/);
 });

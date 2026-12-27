@@ -1,6 +1,7 @@
 // Published evidence for a research question: PubMed systematic reviews / meta-analyses, then
 // randomised trials, each cited by PMID with its authors' own conclusion. Used when a question asks
 // what the evidence shows (not which trials are registered), and when the trial registers find nothing.
+import { ownUnits } from '../units.js';
 import { clip } from '../http.js';
 import { mostCited } from '../sources/europepmc.js';
 import { articlesFor, COHORT_TIER, EARLY_TIER, findArticles, REVIEW_TIER, STUDY_TIER, TIERS } from '../sources/pubmed.js';
@@ -291,10 +292,12 @@ export async function summarise(question, lit, chat) {
   const dois = Object.fromEntries(arts.filter((a) => a.doi).map((a) => [a.doi, a.pmid]));
   const t0 = Date.now();
   const reply = await chat(messages, { maxTokens: 1500, timeoutMs: 20000 });
-  const answer = usableSummary(reply, known, dois);
+  // a unit the abstract does not give for its figure is taken out
+  const checked = (text) => text && ownUnits(text, arts.map((a) => ({ title: a.title, text: a.abstract || a.conclusion || '' })), (part) => [...part.matchAll(/PMID:?\s*(\d+)/gi)].map((m) => arts.find((a) => a.pmid === m[1])).filter(Boolean).map((a) => ({ title: a.title, text: a.abstract || a.conclusion || '' })));
+  const answer = checked(usableSummary(reply, known, dois));
   if (answer || Date.now() - t0 > 12000) return answer;
   console.error(`summary rejected: ${clip(reply, 200)}`);
-  return usableSummary(await chat([...messages, { role: 'assistant', content: reply }, { role: 'user', content: 'That reply cannot be used: it must be JSON {"answer": "..."}, at most four sentences, each finding cited as [PMID n] with only the PMIDs given. Reply again.' }], { maxTokens: 1500, timeoutMs: 9000 }), known, dois);
+  return checked(usableSummary(await chat([...messages, { role: 'assistant', content: reply }, { role: 'user', content: 'That reply cannot be used: it must be JSON {"answer": "..."}, at most four sentences, each finding cited as [PMID n] with only the PMIDs given. Reply again.' }], { maxTokens: 1500, timeoutMs: 9000 }), known, dois));
 }
 
 /** The answer in the model's reply; null when it cites nothing, or anything it was not given. */

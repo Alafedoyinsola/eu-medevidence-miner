@@ -1,6 +1,7 @@
 // A research question outside clinical trials (history, places, technology): answered from English
 // Wikipedia and, for technical or research topics, arXiv abstracts. The service fetches the passages itself; the model only writes a short answer that cites
 // them, and an answer that cites nothing it was given is replaced by the quoted passages.
+import { ownUnits } from '../units.js';
 import { clip } from '../http.js';
 import { chat, llmEnabled, llmModel } from '../sources/llm.js';
 import { arxivPapers } from '../sources/arxiv.js';
@@ -252,22 +253,6 @@ export function keySentences(question, ev) {
   if (!name) return '';
   const said = ev.flatMap((e, k) => e.text.split(/ … |(?<=[a-z)\]"”][.!?])\s+(?=[A-Z"“])/).filter((s) => s.length < 600 && s.toLowerCase().includes(name)).slice(0, 2).map((s) => `[${k + 1}] ${s.trim()}`)).slice(0, 7);
   return said.length ? `\n\nWhat the passages say about "${nameIn(question)}" itself (start from these, and do not contradict them):\n${said.join('\n')}` : '';
-}
-
-// laboratory units: a figure means something else entirely in the wrong one
-const flat = (u) => low(u).replace(/μ/g, 'µ').replace(/[\s\u2009\u202f]/g, '').replace(/([a-zµ]+)[·.]?l(?:-1|−1|⁻¹)/g, '$1/l');
-/** The answer without a unit that the cited passage does not give in the sentence stating that figure. */
-export function ownUnits(answer, ev) {
-  const minus = (x) => x.replace(/[−–‑]/g, '-').replace(/(\d)·(\d)/g, '$1.$2');
-  return answer.split(/(?<=\]\.?)\s+(?=[A-Z])/).map((s) => {
-    const cited = [...s.matchAll(/\[(\d+)\]/g)].map((m) => ev[m[1] - 1]).filter(Boolean);
-    const said = (cited.length ? cited : ev).flatMap((e) => minus(`${e.title}. ${e.text}`).split(/(?<=[a-z\d)\]%][.!?;])\s+(?=[A-Z])/));
-    return s.replace(/(\d+(?:\.\d+)?)\s*(mmol\/l|[µμ]mol\/l|mg\/dl|g\/dl|ng\/ml|pg\/ml|mg\/l|iu\/l)(?![\p{L}\d])/giu, (all, n, u) => {
-      const at = said.filter((x) => new RegExp(`(?<![\\d.])${n.replace('.', '\\.')}(?!\\.?\\d)`).test(x));
-      // a figure worked out or rounded by the model is in no sentence: the unit must at least be used somewhere
-      return (at.length ? at : said).some((x) => flat(x).includes(flat(u))) ? all : `${n} (unit not stated)`;
-    });
-  }).join(' ');
 }
 
 /** { text, sources } for the question, or null when neither source has anything on it. */
