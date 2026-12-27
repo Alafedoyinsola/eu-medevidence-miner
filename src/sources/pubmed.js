@@ -87,6 +87,25 @@ export async function guidelinesFor(condition, question = '', max = 4, now = new
     .map((a, i) => ({ a, v: value(a) - i / 20 })).sort((x, y) => y.v - x.v).map((x) => x.a).slice(0, max);
 }
 
+/** Reviews of everything a food, habit or substance does to health, those pooling many meta-analyses first. */
+const ANIMAL = /\b(?:mice|mouse|rats?|murine|animal|in vitro|in vivo|livestock|poultry|chemical composition|molecular mechanisms?)\b/i;
+// one patient group, or one outcome few people ask about
+const NARROW = /\b(?:(?:in|among|for) (?:\w+ )?(?:patients|people|persons|men|women|children|athletes|survivors) (?:with|and)?|patients|survivors|-related lymphedema|replacing|replacement|extracts?|ozone|performance|biomarker)\b/i;
+export async function healthReviewsFor(subject, max = 4, now = new Date().getFullYear()) {
+  const c = subject.replace(/["()[\]]/g, ' ').trim();
+  const tail = ' AND hasabstract NOT (comment[pt] OR letter[pt] OR editorial[pt])';
+  const kind = c.split(/\s+/).at(-1);
+  const [wide, pooled] = await Promise.all([
+    // an overview may be titled by the wider word: "Tea consumption and health outcomes" treats green tea
+    articlesFor(`(("${c}"[ti] AND ("umbrella review"[ti] OR "health outcomes"[ti] OR "health benefits"[ti] OR "health effects"[ti] OR "human health"[ti] OR (overview[ti] AND "meta-analyses"[ti]))) OR ("${kind}"[ti] AND "umbrella review"[ti] AND "${c}"[tiab]))${tail}`, 20),
+    articlesFor(`"${c}"[ti] AND meta-analysis[pt] AND (mortality[ti] OR cardiovascular[ti] OR "heart disease"[ti] OR stroke[ti] OR cancer[ti] OR diabetes[ti] OR "blood pressure"[ti] OR cholesterol[ti] OR lipid*[ti])${tail}`, 15).catch(() => []),
+  ]);
+  const found = [...wide, ...pooled.filter((a) => !wide.some((b) => b.pmid === a.pmid))];
+  const value = (a) => (/\bumbrella\b|\boverview of\b/i.test(a.title) ? 4 : 0) + (/\bmeta-analys[ei]s\b/i.test(`${a.title} ${a.types.join(' ')}`) ? 2 : 0) + (/\b(?:multiple )?health outcomes\b|\band (?:human )?health\b/i.test(a.title) ? 2 : 0)
+    + (/\bmortality\b/i.test(a.title) ? 1 : 0) + (a.types.some((t) => /review/i.test(t)) ? 1 : 0) - (a.types.some((t) => /trial/i.test(t)) ? 3 : 0) - (ANIMAL.test(a.title) ? 4 : 0) - (NARROW.test(a.title) ? 4 : 0) - Math.min(3, (now - Number(a.year || 0)) / 7);
+  return found.filter((a) => a.abstract.length > 200 && !/\bprotocol\b/i.test(a.title)).map((a, i) => ({ a, v: value(a) - i / 20 })).sort((x, y) => y.v - x.v).map((x) => x.a).slice(0, max);
+}
+
 /** Articles of one evidence tier (see TIERS) for `query`, and how many PubMed holds in total. */
 export async function findArticles(query, tier, max = 8) {
   return cached(`pm|${tier.filter}|${query}`, 12 * 3600_000, async () => {

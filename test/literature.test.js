@@ -145,3 +145,16 @@ test('filler words of a question are not searched for', () => {
   assert.deepEqual(evidenceTerms('What does the scientific literature indicate about the efficacy of mindfulness-based stress reduction (MBSR) for managing chronic pain, and what are the primary mechanisms proposed for its effects? Please cite relevant studies.'), ['mindfulness-based stress reduction', 'chronic', 'pain']);
   assert.deepEqual(evidenceTerms('Do statins help in chronic obstructive pulmonary disease (COPD)?').slice(0, 1), ['chronic obstructive pulmonary disease']);
 });
+
+import { broadHealthSubject } from '../src/intents/literature.js';
+import { healthReviewsFor } from '../src/sources/pubmed.js';
+test('a question on overall health effects names its subject, one on a single outcome does not', () => {
+  assert.deepEqual(['What are the health benefits of drinking green tea?', 'What are the benefits of regular exercise?', 'What are the health risks of eating red meat every day?', 'What are the risks and benefits of intermittent fasting?'].map(broadHealthSubject), ['green tea', 'exercise', 'red meat', 'intermittent fasting']);
+  for (const q of ['What are the benefits of green tea for weight loss?', 'What are the benefits of statins in older adults with diabetes?', 'What is the capital of France?', 'What are the side effects of metformin?']) assert.equal(broadHealthSubject(q), null, q);
+});
+test('reviews of all health effects come before narrow trials and animal work', async () => {
+  const art = (id, title, type) => `<PubmedArticle><MedlineCitation><PMID>${id}</PMID><Article><Journal><JournalIssue><PubDate><Year>2022</Year></PubDate></JournalIssue><Title>J</Title></Journal><ArticleTitle>${title}</ArticleTitle><Abstract><AbstractText>${'Text of the abstract. '.repeat(15)}</AbstractText></Abstract><PublicationTypeList><PublicationType>${type}</PublicationType></PublicationTypeList></Article></MedlineCitation></PubmedArticle>`;
+  const real = globalThis.fetch;
+  globalThis.fetch = async (u) => new Response(/esearch/.test(String(u)) ? '{"esearchresult":{"idlist":["1","2","3"]}}' : `<PubmedArticleSet>${art(1, 'Health effects of testleaf in obese men: a randomised trial', 'Randomized Controlled Trial')}${art(2, 'Health effects of testleaf in mice', 'Review')}${art(3, 'Testleaf and human health: an umbrella review of meta-analyses', 'Review')}</PubmedArticleSet>`);
+  try { assert.equal((await healthReviewsFor('testleaf'))[0].pmid, '3'); } finally { globalThis.fetch = real; }
+});

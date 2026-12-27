@@ -6,7 +6,7 @@ import { chat, llmEnabled, llmModel } from '../sources/llm.js';
 import { arxivPapers } from '../sources/arxiv.js';
 import { openAlexPapers } from '../sources/openalex.js';
 import { crossrefPapers, crossrefStandards } from '../sources/crossref.js';
-import { topicOf } from './literature.js';
+import { broadHealthSubject, topicOf } from './literature.js';
 import { articleText, search } from '../sources/wikipedia.js';
 import { splitCites, wikipediaEvidence } from './llmverdict.js';
 
@@ -34,6 +34,9 @@ const MEANING = /\b(?:significan(?:ce|t)|importan(?:ce|t)|legacy|historical(?:ly
 export const wantsMeaning = (q) => MEANING.test(q) && !/\b(?:statistical|clinical)(?:ly)?\s+significan/i.test(q) && !wantsAssessment(q) && !wantsSynthesis(q);
 const WHY = `
 This question asks why something matters. Write 5 to 7 sentences instead: open with the main reason it matters, in one sentence, naming the principle it set down or the change it brought; then what it is, with its date, the people who made it and why; then its direct results; then its later influence, naming each country, document, law, movement or field the passages name; then how it is regarded today, including where historians or researchers correct the popular view. Never credit it with something the passages do not say.`;
+
+const BROAD = `
+This question asks about overall health effects. Write 5 to 7 sentences: open with one sentence naming the two to four effects with the best support; then give each one with the figures and the kind of evidence behind it (pooled trials, cohort studies, laboratory work), the reviews that pool most studies first; then what is not shown or is disputed; then any harms or limits on intake the passages give. Say when evidence only shows an association. Leave out, or put last in a clause, a finding on one narrow patient group.`;
 
 // a question that only describes its subject is answered step by step, or the first plausible name is taken
 const STEPS = `
@@ -259,7 +262,7 @@ export async function backgroundAnswer(question, unread = [], given = []) {
   let answer = null;
   if (llmEnabled()) {
     const long = wantsAssessment(question) || wantsSynthesis(question);
-    const messages = [{ role: 'system', content: SYSTEM + (wantsAssessment(question) ? ASSESS : wantsSynthesis(question) ? SYNTH : isNested(question) ? STEPS : wantsMeaning(question) ? WHY : '') }, { role: 'user', content: `Question: ${question}\n\n${docs}${keySentences(question, ev)}` }];
+    const messages = [{ role: 'system', content: SYSTEM + (wantsAssessment(question) ? ASSESS : wantsSynthesis(question) ? SYNTH : isNested(question) ? STEPS : wantsMeaning(question) ? WHY : broadHealthSubject(question) ? BROAD : '') }, { role: 'user', content: `Question: ${question}\n\n${docs}${keySentences(question, ev)}` }];
     const t0 = Date.now();
     const ask = (m, timeoutMs) => chat(m, { maxTokens: long ? 3000 : 1500, timeoutMs }).catch((err) => { console.error(`background answer failed: ${err.message}`); return null; });
     const text = await ask(messages, 15000);

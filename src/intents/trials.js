@@ -1,7 +1,7 @@
 // RESEARCH_QUERY_GENERAL: registered trials for a condition or product, by EU/UK country, phase, status.
 import { clip, InputError } from '../http.js';
 import { COUNTRIES, NON_CTIS, parseTrialQuestion } from '../parse.js';
-import { guidelinesFor } from '../sources/pubmed.js';
+import { guidelinesFor, healthReviewsFor } from '../sources/pubmed.js';
 import { ctisTrials } from '../sources/ctis.js';
 import { isrctnTrials } from '../sources/isrctn.js';
 import { ctgovTrials, worldTrials } from '../sources/ctgovsearch.js';
@@ -12,7 +12,7 @@ import { designsAnswer } from './designs.js';
 import { fifaAnswer } from './fifaranking.js';
 import { namesNoCondition, registerCounts } from './registercounts.js';
 import { EUCT_QUESTION, euctAnswer } from './euctlookup.js';
-import { asksForEvidence, asksForFigures, describeLiterature, healthQuestion, literature, onSubject, summarise, topicOf } from './literature.js';
+import { asksForEvidence, asksForFigures, broadHealthSubject, describeLiterature, healthQuestion, literature, onSubject, summarise, topicOf } from './literature.js';
 import { chat, llmEnabled, llmModel } from '../sources/llm.js';
 import { citationAnswer, doiOfQuoted } from './citation.js';
 import { namedPaper, paperAnswer } from './paperlookup.js';
@@ -146,7 +146,11 @@ async function runResearch(input) {
   const inRegisters = Boolean(c?.trials.length || i?.trials.length);
   // asked for guidelines: the guidelines themselves are read ahead of trials and reviews
   const guides = overview && /\bguidelines?\b|\brecommend/i.test(question) ? await guidelinesFor(q.condition, question).catch(() => []) : [];
-  const pubmed = [...guides, ...(lit?.articles ?? [])].slice(0, guides.length ? 5 : 4).map((a) => ({ title: `PubMed ${a.year}: ${a.title}`, url: a.url, text: clip(a.abstract || a.conclusion, 1800), paper: true }));
+  // "health benefits of green tea": reviews of all its effects, not the first few trials that name it
+  const broad = overview && !guides.length ? broadHealthSubject(question) : null;
+  const reviews = broad ? await healthReviewsFor(broad).catch(() => []) : [];
+  const studies = reviews.length > 1 ? reviews : [...guides, ...reviews, ...(lit?.articles ?? [])];
+  const pubmed = studies.slice(0, guides.length ? 5 : 4).map((a) => ({ title: `PubMed ${a.year}: ${a.title}`, url: a.url, text: clip(a.abstract || a.conclusion, 1800), paper: true }));
   if (!trialQuestion && (overview || (!inRegisters && (!L || !health)))) {
     const unread = [];
     const bg = await backgroundAnswer(question, unread, pubmed).catch(() => null);

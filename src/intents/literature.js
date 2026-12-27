@@ -45,6 +45,18 @@ export function topicOf(question) {
 }
 
 /**
+ * What a question on overall health effects is about: "green tea" in "What are the health benefits of
+ * drinking green tea?". Null when it names one outcome or group ("... for weight loss"), which needs its own studies.
+ */
+export function broadHealthSubject(question) {
+  const m = String(question).replace(/[?!.]+\s*$/, '').match(/\b(?:(?:health|medical|proven|main|potential|possible|known|long-term)\s+)*(benefits?|harms?|dangers?|risks?|health\s+(?:effects?|impacts?))(?:\s+(?:and|or)\s+(?:benefits?|harms?|dangers?|risks?|side effects))?\s+(?:of|from)\s+(.+)$/i);
+  if (!m) return null;
+  const s = m[2].replace(/\s+(?:every day|each day|daily|regularly|(?:to|for|on)\s+(?:your |our |the |human )?(?:health|body|humans?|people|adults?))$/i, '')
+    .replace(/^(?:(?:regularly|daily|moderate|regular|drinking|eating|taking|consuming|using|having|doing|practi[cs]ing|getting|the|a|an|consumption of|use of|intake of)\s+)+/i, '').trim();
+  return s.length > 2 && s.split(/\s+/).length <= 4 && !/\b(?:for|on|in|during|after|among|with|versus|vs|and|or|to|by)\b/i.test(s) ? s : null;
+}
+
+/**
  * The long name that a bracketed abbreviation stands for: "mindfulness-based stress reduction (MBSR)".
  * Its words are one search term together, not several.
  */
