@@ -87,7 +87,7 @@ test('the second provider answers when the main model is out of requests, and it
     secondStatus = 429;
     assert.equal(await chat([{ role: 'user', content: 'z' }]), 'from second-y');
     secondStatus = 401;
-    assert.match(await chat([{ role: 'user', content: 'y' }]), /^from (?:openai|llama)/);
+    assert.match(await chat([{ role: 'user', content: 'y' }]), /^from (?:openai|qwen)/);
     const said = await checkSecond();
     assert.match(said, /HTTP 401/); assert.ok(!said.includes('k-two'));
   } finally {
