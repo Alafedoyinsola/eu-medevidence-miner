@@ -62,8 +62,9 @@ export async function fdaApprovals(name) {
 }
 
 /** The most recent FDA label for a brand (or, failing that, a generic name). */
-export async function fdaLabel(name, wanted, { reference = false, prefer = [] } = {}) {
-  const raw = await cached(`fda|${reference ? `ref${reference}|${prefer.join('/').toLowerCase()}|` : ''}${name.toLowerCase()}`, 12 * 3600_000, async () => {
+export async function fdaLabel(name, wanted, { reference = false, prefer = [], route = null } = {}) {
+  const by = route ? `+AND+openfda.route:${route}` : '';
+  const raw = await cached(`fda|${reference ? `ref${reference}|${prefer.join('/').toLowerCase()}|` : ''}${by}${name.toLowerCase()}`, 12 * 3600_000, async () => {
     const quoted = encodeURIComponent(`"${name}"`);
     if (reference) {
       // the original application's own label (NDA, then BLA), by generic then brand name: Crestor
@@ -76,12 +77,14 @@ export async function fdaLabel(name, wanted, { reference = false, prefer = [] } 
       }
       for (const { type, app, field } of tries) {
         {
-          const res = await getJson('openFDA', `https://api.fda.gov/drug/label.json?search=${field}:${quoted}+AND+openfda.application_number:${app}${type}&sort=effective_time:desc&limit=25`, { allow404: true });
+          const res = await getJson('openFDA', `https://api.fda.gov/drug/label.json?search=${field}:${quoted}+AND+openfda.application_number:${app}${type}${by}&sort=effective_time:desc&limit=25`, { allow404: true });
           const own = (res?.results ?? []).filter((l) => !REPACKAGER.test(first(l.openfda?.manufacturer_name) ?? ''));
           if (!own.length) continue;
           const gen = (l) => String(first(l.openfda?.generic_name) ?? '').toLowerCase();
           // single-ingredient products before combinations (Prilosec before Talicia for omeprazole)
-          const score = (l) => (/PRESCRIPTION/i.test(first(l.openfda?.product_type) ?? '') ? 4 : 0) + (/,| and /.test(gen(l)) ? 0 : 2) + (gen(l).startsWith(name.toLowerCase()) ? 1 : 0);
+          const score = (l) => (/PRESCRIPTION/i.test(first(l.openfda?.product_type) ?? '') ? 4 : 0) + (/,| and /.test(gen(l)) ? 0 : 2) + (gen(l).startsWith(name.toLowerCase()) ? 1 : 0)
+            // the substance itself before a salt with uses of its own (ibuprofen before ibuprofen lysine)
+            + (gen(l) === name.toLowerCase() ? 0.5 : 0);
           return { ...[...own].sort((a, b) => score(b) - score(a))[0], _matched_on: `${field} (${app.slice(0, 3)})` };
         }
       }
@@ -110,7 +113,7 @@ export async function fdaLabel(name, wanted, { reference = false, prefer = [] } 
       }
     }
     for (const field of ['openfda.brand_name', 'openfda.generic_name']) {
-      const res = await getJson('openFDA', `https://api.fda.gov/drug/label.json?search=${field}:${quoted}&sort=effective_time:desc&limit=25`, { allow404: true });
+      const res = await getJson('openFDA', `https://api.fda.gov/drug/label.json?search=${field}:${quoted}${by}&sort=effective_time:desc&limit=25`, { allow404: true });
       const labels = res?.results ?? [];
       if (!labels.length) continue;
       // Repackagers republish the maker's label under their own name, often later; prefer the maker's.
@@ -138,6 +141,19 @@ export async function fdaLabelById(setId, wanted) {
     return res?.results?.[0] ?? null;
   });
   return raw ? shape({ ...raw, _matched_on: 'set_id' }, wanted) : null;
+}
+
+/** The label of a medicine that took effect on one day (YYYYMMDD), the maker's own before a repackager's, or null. */
+export async function fdaLabelDated(name, date, wanted) {
+  const raw = await cached(`fdadate|${name.toLowerCase()}|${date}`, 12 * 3600_000, async () => {
+    for (const field of ['openfda.generic_name', 'openfda.brand_name']) {
+      const res = await getJson('openFDA', `https://api.fda.gov/drug/label.json?search=${field}:${encodeURIComponent(`"${name}"`)}+AND+effective_time:${date}&limit=25`, { allow404: true });
+      const all = res?.results ?? [];
+      if (all.length) return all.find((l) => !REPACKAGER.test(first(l.openfda?.manufacturer_name) ?? '')) ?? all[0];
+    }
+    return null;
+  });
+  return raw ? shape({ ...raw, _matched_on: 'name and effective date' }, wanted) : null;
 }
 
 function shape(raw, wanted) {

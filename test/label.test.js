@@ -47,3 +47,19 @@ test('a boxed warning question is answered from the label with the set id given'
     assert.equal((await boxedCheck(`The label for clozapine (set_id ${id2}) carries a boxed warning.`)).verdict, 'False');
   } finally { globalThis.fetch = real; }
 });
+
+test('a label said to omit a boxed warning is checked, by its date when one is given', async () => {
+  assert.equal(boxedSubject('Oral warfarin sodium label (20250617) omits any bleeding boxed warning.'), 'warfarin sodium');
+  assert.equal(boxedSubject('The FDA label for warfarin is missing a boxed warning.'), 'warfarin');
+  const asked = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (u) => { asked.push(String(u)); return new Response(JSON.stringify({ results: [{ set_id: 'x', effective_time: '20250617', boxed_warning: ['WARNING: BLEEDING RISK Warfarin can cause major or fatal bleeding.'], openfda: { brand_name: ['Warfarin Sodium'], generic_name: ['WARFARIN SODIUM'] } }] })); };
+  try {
+    assert.equal((await boxedCheck('Oral warfarin sodium label (20250617) omits any bleeding boxed warning.')).verdict, 'False');
+    assert.match(asked[0], /effective_time:20250617/);
+    assert.equal((await boxedCheck('The warfarin sodium label carries a bleeding boxed warning.')).verdict, 'True');
+    assert.equal((await boxedCheck('The warfarin sodium label does not omit a boxed warning.')).verdict, 'True');
+    assert.equal((await boxedCheck('The warfarin sodium label lacks an FDA boxed warning.')).verdict, 'False');
+    assert.equal(await boxedCheck('The warfarin sodium label carries a lactic acidosis boxed warning.'), null);
+  } finally { globalThis.fetch = real; }
+});
