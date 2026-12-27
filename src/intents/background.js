@@ -29,6 +29,12 @@ export const wantsSynthesis = (q) => SYNTHESIS.test(q);
 const SYNTH = `
 This question asks for a research synthesis. Write 7 to 10 sentences: open with the overall picture; then the main named items of the kind the question asks for (standards by their number and issuing body, methods, systems, theories) and what each one covers, before anything narrower; then how the passages group or compare them; then where they disagree or what is still unsolved; end with one sentence on what this evidence can and cannot show. Combine passages rather than going through them one by one, and give a paper on a single narrow application at most a clause. Say so when a passage is a preprint or a proposal and not an adopted standard or established result. If no passage covers the exact combination asked about, explain what is established on each of its parts, with the names of the systems, proofs and results, and say in one closing sentence what is not shown. Write about the subject, never about "the passages".`;
 
+// "What is the significance of the Magna Carta?" asks what it changed, not only what it is
+const MEANING = /\b(?:significan(?:ce|t)|importan(?:ce|t)|legacy|historical(?:ly)? (?:impact|influence|significant)|(?:lasting|long-term) (?:impact|influence|effects?))\b/i;
+export const wantsMeaning = (q) => MEANING.test(q) && !/\b(?:statistical|clinical)(?:ly)?\s+significan/i.test(q) && !wantsAssessment(q) && !wantsSynthesis(q);
+const WHY = `
+This question asks why something matters. Write 5 to 7 sentences instead: open with the main reason it matters, in one sentence, naming the principle it set down or the change it brought; then what it is, with its date, the people who made it and why; then its direct results; then its later influence, naming each country, document, law, movement or field the passages name; then how it is regarded today, including where historians or researchers correct the popular view. Never credit it with something the passages do not say.`;
+
 // a question that only describes its subject is answered step by step, or the first plausible name is taken
 const STEPS = `
 This question describes someone or something without naming it. Write 3 to 5 sentences, one for each step, each with its citation: first who or what the passages say outright did the thing named, and in whose government or company or in what setting; then what is asked about that person or thing, with full dates; then, if the question's description does not fit exactly (the person never held that office, say), state that and give the same facts for the one it most likely means. An event before someone took office did not happen under them.`;
@@ -224,7 +230,7 @@ async function passages(question, unread, given = []) {
     papersFor(question, unread).catch(() => []),
     // the article on the named technology itself, which a search on all the key words can miss
     names.length ? wikipediaEvidence(names[0], { query: names[0] }).then((all) => all.filter((e) => low(e.title) === `wikipedia: ${low(names[0])}`)).catch(() => []) : [],
-    wikipediaEvidence(question, { query: keyWords(question), lead, name: lead.length ? nameIn(question) : null }).catch((err) => { console.error(`Wikipedia failed: ${err.message}`); unread.push('Wikipedia'); return []; }),
+    wikipediaEvidence(question, { query: keyWords(question), lead, name: lead.length ? nameIn(question) : null, meaning: wantsMeaning(question) }).catch((err) => { console.error(`Wikipedia failed: ${err.message}`); unread.push('Wikipedia'); return []; }),
   ]);
   const papers = given.length ? interleave(given, found).slice(0, 5) : found;
   // with papers in hand, an article that never mentions the technical name is about something else
@@ -253,7 +259,7 @@ export async function backgroundAnswer(question, unread = [], given = []) {
   let answer = null;
   if (llmEnabled()) {
     const long = wantsAssessment(question) || wantsSynthesis(question);
-    const messages = [{ role: 'system', content: SYSTEM + (wantsAssessment(question) ? ASSESS : wantsSynthesis(question) ? SYNTH : isNested(question) ? STEPS : '') }, { role: 'user', content: `Question: ${question}\n\n${docs}${keySentences(question, ev)}` }];
+    const messages = [{ role: 'system', content: SYSTEM + (wantsAssessment(question) ? ASSESS : wantsSynthesis(question) ? SYNTH : isNested(question) ? STEPS : wantsMeaning(question) ? WHY : '') }, { role: 'user', content: `Question: ${question}\n\n${docs}${keySentences(question, ev)}` }];
     const t0 = Date.now();
     const ask = (m, timeoutMs) => chat(m, { maxTokens: long ? 3000 : 1500, timeoutMs }).catch((err) => { console.error(`background answer failed: ${err.message}`); return null; });
     const text = await ask(messages, 15000);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { keyWords, subjectOf, technicalNames } from '../src/intents/background.js';
+import { keyWords, subjectOf, technicalNames, wantsMeaning } from '../src/intents/background.js';
+import { matterOf, wikipediaEvidence } from '../src/intents/llmverdict.js';
 import { quakeCheck, quakeDates } from '../src/intents/quakecheck.js';
 import { parseArxiv } from '../src/sources/arxiv.js';
 
@@ -149,4 +150,18 @@ test('an answer without citations is asked for once more rather than replaced by
     assert.ok(r.modelWritten);
     assert.match(r.text, /low heat \[1\]/);
   } finally { globalThis.fetch = real; for (const k of ['LLM_API_KEY', 'LLM_MODEL', 'LLM_BASE_URL', 'LLM2_API_KEY']) { if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k]; } }
+});
+
+test('a question on why something matters reads the whole introduction', async () => {
+  for (const q of ['What is the significance of the Testing Charter?', 'Why was the Testing Charter so important?', 'What is the legacy of the Testing Charter?']) assert.ok(wantsMeaning(q), q);
+  for (const q of ['Is the result statistically significant?', 'Who signed the Testing Charter?', 'Evaluate the importance of the Testing Charter']) assert.ok(!wantsMeaning(q), q);
+  assert.deepEqual(['Why was the Rosetta Stone so important?', 'What is the importance of biodiversity?', 'What was the significance of the Treaty of Westphalia in European history?', 'Why is photosynthesis important to life?'].map(matterOf), ['Rosetta Stone', 'biodiversity', 'Treaty of Westphalia', 'photosynthesis']);
+  const real = globalThis.fetch;
+  const pad = 'It was drawn up over many months of talks between the two sides, who trusted each other little. '.repeat(6);
+  const extract = [`The Testing Charter is a charter of rights. ${pad}`, `It was reissued twice. ${pad}`, `It influenced the constitution of Exampleland. ${pad}`].join('\n');
+  globalThis.fetch = async (u) => new Response(JSON.stringify(/prop=extracts/.test(String(u)) ? { query: { pages: [{ title: 'Testing Charter', extract }] } } : { query: { search: [{ title: 'Testing Charter' }], pages: [{ title: 'Testing Charter' }] } }));
+  try {
+    const q = 'What is the significance of the Testing Charter?';
+    assert.match((await wikipediaEvidence(q, { query: 'significance Testing Charter', meaning: true }))[0].text, /constitution of Exampleland/);
+  } finally { globalThis.fetch = real; }
 });

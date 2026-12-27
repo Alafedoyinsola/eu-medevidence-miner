@@ -44,8 +44,18 @@ export function tableEvidence(tables, claim, max = 900) {
   return best ? clip(`Table: ${best.rows.map((r) => clip(r, 220)).join(' ; ')}`, max) : '';
 }
 
+// sentences that say what followed from something, or what it is remembered for
+const WEIGHT = /\b(?:influenced|legacy|inspired|paved the way|foundations? (?:of|for)|cornerstone|turning point|precedent|significan(?:t|ce) (?:of|because|for|as)|importan(?:t|ce) (?:of|because|as)|regarded as|considered (?:to be )?(?:one|the|an?)|led to the|for the first time)\b/i;
+
+/** What a question on significance is about: "biodiversity" in "Why is biodiversity important to farmers?". */
+export const matterOf = (q) => {
+  const s = String(q).replace(/[?!.]+\s*$/, '');
+  return (s.match(/\bwh(?:y|at makes?)\s+(?:(?:is|are|was|were|does|do|did)\s+)?(.+?)\s+(?:(?:considered|regarded as|historically|so|such an?|an?|very)\s+)*(?:important|significant)\b/i)?.[1]
+    ?? s.match(/\b(?:significance|importance|legacy|impact|influence|effects?)\s+of\s+(.+?)(?:\s+(?:in|on|to|for|today|during)\b.*)?$/i)?.[1] ?? s).replace(/^(?:the|an?)\s+/i, '').trim();
+};
+
 /** Up to four on-topic Wikipedia passages: each article's opening and its sentences closest to the claim. */
-export async function wikipediaEvidence(claim, { query, lead = [], name = null } = {}) {
+export async function wikipediaEvidence(claim, { query, lead = [], name = null, meaning = false } = {}) {
   const caps = (claim.match(/\b[A-Z][\p{L}\d'’-]+(?:\s+(?:of|the|de|van|von|da|and|&)?\s*[A-Z][\p{L}\d'’-]+)*/gu) ?? []).filter((n, i) => i > 0 || n.split(/\s+/).length > 1);
   // each named subject's own article first, then what a search for the whole claim finds
   const subjects = query ? [...new Set([...namesIn(claim), ...caps.filter((n) => !TASK.test(`${n} `))])].slice(0, 3) : caps.slice(0, 2);
@@ -64,6 +74,8 @@ export async function wikipediaEvidence(claim, { query, lead = [], name = null }
     const own = (await Promise.all(lead.map((t) => titleFor(t).catch(() => null)))).filter(Boolean);
     titles.splice(0, titles.length, ...[...new Set([...own, ...titles])].slice(0, 6));
   }
+  const main = meaning ? await titleFor(matterOf(claim)).catch(() => null) : null;
+  if (main) titles.splice(0, titles.length, ...[...new Set([main, ...titles])].slice(0, 4));
   const arts = (await Promise.all(titles.map((t) => articleText(t).catch(() => null)))).filter(Boolean);
   // a claim with figures about something named in it: the article's tables may be the only place that states them
   const said = ` ${words(claim).join(' ')} `;
@@ -76,6 +88,12 @@ export async function wikipediaEvidence(claim, { query, lead = [], name = null }
     const paras = a.text.split('\n').map((p) => p.trim()).filter((p) => p.length > 40);
     // the article on the very thing asked about is read further: who made it is rarely in its opening
     if (lead.length && k === 0) return { title: `Wikipedia: ${a.title}`, url: a.url, text: clip(paras.join(' '), 3000) };
+    // why a thing matters is told at the end of an article's introduction, after what it is
+    if (meaning && (a.title === main || (main && k === 0) || (!/\)$/.test(a.title) && said.includes(` ${words(a.title).join(' ')} `)))) {
+      const intro = clip(paras.slice(0, 5).join(' '), 4200);
+      const why = sentences(paras.slice(1).join(' ')).filter((s) => s.length > 60 && s.length < 450 && WEIGHT.test(s) && !intro.includes(s)).slice(0, 4);
+      return { title: `Wikipedia: ${a.title}`, url: a.url, text: [intro, ...why].join(' … ') };
+    }
     const opening = clip(paras.slice(0, 2).join(' '), 900);
     // sentences that name the very thing asked about come first
     const naming = name ? sentences(paras.join(' ')).filter((s) => s.length < 600 && s.toLowerCase().includes(name.toLowerCase())).slice(0, 2) : [];
