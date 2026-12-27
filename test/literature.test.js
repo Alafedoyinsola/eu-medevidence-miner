@@ -158,3 +158,9 @@ test('reviews of all health effects come before narrow trials and animal work', 
   globalThis.fetch = async (u) => new Response(/esearch/.test(String(u)) ? '{"esearchresult":{"idlist":["1","2","3"]}}' : `<PubmedArticleSet>${art(1, 'Health effects of testleaf in obese men: a randomised trial', 'Randomized Controlled Trial')}${art(2, 'Health effects of testleaf in mice', 'Review')}${art(3, 'Testleaf and human health: an umbrella review of meta-analyses', 'Review')}</PubmedArticleSet>`);
   try { assert.equal((await healthReviewsFor('testleaf'))[0].pmid, '3'); } finally { globalThis.fetch = real; }
 });
+
+import { ownUnits } from '../src/intents/background.js';
+test('a unit the cited passage never gives is not passed on', () => {
+  const ev = [{ title: 'A', text: 'fasting blood glucose (WMD, -1.3, 95% CI -2.09 to -0.51)' }, { title: 'B', text: 'LDL fell by 4.55 mg/dL and glucose by 0.4 mmol L-1' }];
+  assert.equal(ownUnits('Glucose fell (WMD = -1.3 mmol/L) [1]. LDL fell by 4.55 mg/dL and glucose by 0.4 mmol/L [2].', ev), 'Glucose fell (WMD = -1.3 (unit not stated)) [1]. LDL fell by 4.55 mg/dL and glucose by 0.4 mmol/L [2].');
+});

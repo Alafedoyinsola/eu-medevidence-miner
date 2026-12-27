@@ -14,7 +14,7 @@ const SYSTEM = `You answer a research question using only the numbered passages 
 Write 2 to 4 plain sentences (5 to 7 when a synthesis, review or comparison is asked for) that answer it directly, with the specific names, dates and numbers the passages state, citing each fact as [1], [2] and so on.
 If two events fall in the same year, compare their exact dates before saying who was in office; never infer it from the year alone, and prefer a passage that says outright who did it or under which government. When asked when someone held an office, give the start and the end of each term.
 When a question describes someone by what they did, name the person first. If its premise is not exact, say so and still give the answer it is most likely after.
-If the passages do not answer the question, say exactly what they do and do not establish. No outside facts. A ratio whose confidence interval includes 1, or a difference whose interval includes 0, is not statistically significant: say so, and never call it a higher or lower risk. Never state that one measure both changes and does not change: when sources differ on it, say that they differ.
+If the passages do not answer the question, say exactly what they do and do not establish. No outside facts. Give a figure's unit only when the passage states it for that figure; when it does not, give the figure and say the abstract states no unit. A ratio whose confidence interval includes 1, or a difference whose interval includes 0, is not statistically significant: say so, and never call it a higher or lower risk. Never state that one measure both changes and does not change: when sources differ on it, say that they differ.
 Reply as JSON: {"answer": "..."}`;
 
 // "Evaluate the ... requirements" asks for a judgement, not only for what the thing is
@@ -254,6 +254,18 @@ export function keySentences(question, ev) {
   return said.length ? `\n\nWhat the passages say about "${nameIn(question)}" itself (start from these, and do not contradict them):\n${said.join('\n')}` : '';
 }
 
+// laboratory units: a figure means something else entirely in the wrong one
+const UNIT = /(\d)\s*(mmol\/l|[µμ]mol\/l|mg\/dl|g\/dl|ng\/ml|pg\/ml|mg\/l|iu\/l)(?![\p{L}\d])/giu;
+const flat = (u) => low(u).replace(/μ/g, 'µ').replace(/[\s\u2009\u202f]/g, '').replace(/([a-zµ]+)[·.]?l(?:-1|−1|⁻¹)/g, '$1/l');
+/** The answer without a unit that the passages it cites in that sentence never use. */
+export function ownUnits(answer, ev) {
+  return answer.split(/(?<=\]\.?)\s+(?=[A-Z])/).map((s) => {
+    const cited = [...s.matchAll(/\[(\d+)\]/g)].map((m) => ev[m[1] - 1]).filter(Boolean);
+    const text = flat((cited.length ? cited : ev).map((e) => `${e.title} ${e.text}`).join(' '));
+    return s.replace(UNIT, (all, d, u) => (text.includes(flat(u)) ? all : `${d} (unit not stated)`));
+  }).join(' ');
+}
+
 /** { text, sources } for the question, or null when neither source has anything on it. */
 export async function backgroundAnswer(question, unread = [], given = []) {
   const ev = await passages(question, unread, given);
@@ -275,6 +287,7 @@ export async function backgroundAnswer(question, unread = [], given = []) {
       answer = again && groundedAnswer(again, ev.length);
     }
   }
+  if (answer) answer = ownUnits(answer, ev);
   // only what the answer rests on is listed as a source
   const cited = answer ? citedIn(answer) : null;
   const used = ev.map((e, k) => ({ e, k: k + 1 })).filter((x) => !cited || cited.has(x.k));
