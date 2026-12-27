@@ -139,3 +139,9 @@ test('an FDA label request that names no medicine is told apart from one that do
   assert.ok(!UNNAMED_LABEL.test('confirm the US FDA label generic name, route of administration and indication for Eliquis.'));
   assert.ok(!UNNAMED_LABEL.test('Confirm the FDA label route of administration is oral.'));
 });
+
+test('filler words of a question are not searched for', () => {
+  assert.deepEqual(evidenceTerms('What is the current consensus in the scientific literature regarding the efficacy of CRISPR-Cas9 gene editing for treating inherited retinal diseases? Please provide citations.'), ['crispr-cas9', 'gene', 'editing', 'inherited', 'retinal', 'diseases']);
+  assert.deepEqual(evidenceTerms('What does the scientific literature indicate about the efficacy of mindfulness-based stress reduction (MBSR) for managing chronic pain, and what are the primary mechanisms proposed for its effects? Please cite relevant studies.'), ['mindfulness-based stress reduction', 'chronic', 'pain']);
+  assert.deepEqual(evidenceTerms('Do statins help in chronic obstructive pulmonary disease (COPD)?').slice(0, 1), ['chronic obstructive pulmonary disease']);
+});

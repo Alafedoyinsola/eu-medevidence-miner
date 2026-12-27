@@ -3,7 +3,7 @@
 // what the evidence shows (not which trials are registered), and when the trial registers find nothing.
 import { clip } from '../http.js';
 import { mostCited } from '../sources/europepmc.js';
-import { articlesFor, COHORT_TIER, findArticles, STUDY_TIER, TIERS } from '../sources/pubmed.js';
+import { articlesFor, COHORT_TIER, EARLY_TIER, findArticles, REVIEW_TIER, STUDY_TIER, TIERS } from '../sources/pubmed.js';
 
 // instructions and lead-ins that say how to answer, not what about
 const FIGURE = '(?:(?:statistical\\s+)?effect\\s+(?:sizes?|estimates?)|(?:9\\d\\s*%\\s*)?(?:CIs?|confidence\\s+intervals?)|(?:odds|hazard|risk)\\s+ratios?|relative\\s+risks?|p[- ]values?|(?:statistical|confidence)\\s+bounds?)';
@@ -33,6 +33,8 @@ const STOP = new Set(('a an the and or but of in on at to for from by with as in
   'evidence evidence-based answer study studies trial trials research data effect effects effective efficacy efficacious ' +
   'reduce reduces reduced reducing lower lowers lowered decrease decreases increase increases improve improves improved prevent prevents cause causes ' +
   'association associations associated between incident quantitative results result cohort published peer-reviewed cite source link linked ' +
+  'scientific literature indicate indicates indicated current currently consensus regarding concerning latest recent newest findings finding found say says said known about please provide provided giving ' +
+  'your their our without citation citations sources relevant according primary proposed mechanism mechanisms managing treating preventing summarize summarise summary state overall available ' +
   'risk rate rates main conclusion people patients adults randomized randomised controlled show shows showed suggest suggests').split(' '));
 
 /** The question with answering instructions removed. */
@@ -42,8 +44,28 @@ export function topicOf(question) {
   return q.replace(/\s+/g, ' ').trim();
 }
 
+/**
+ * The long name that a bracketed abbreviation stands for: "mindfulness-based stress reduction (MBSR)".
+ * Its words are one search term together, not several.
+ */
+export function longName(question) {
+  const m = String(question).match(/((?:[\p{L}\d]+[\s-]+){1,7}[\p{L}\d]+)\s*\(([A-Z][A-Za-z]{2,7})\)/u);
+  if (!m) return null;
+  const abbr = m[2].toLowerCase().replace(/s$/, '');
+  const parts = [...m[1].matchAll(/[\p{L}\d]+/gu)];
+  for (let i = parts.length - 2; i >= 0; i--) {
+    if (parts.slice(i).map((p) => p[0][0].toLowerCase()).join('') === abbr) return { name: m[1].slice(parts[i].index).toLowerCase(), abbr: m[2].toLowerCase() };
+  }
+  return null;
+}
+
 /** PubMed search words for a question, most specific first. */
 export function evidenceTerms(question) {
+  const long = longName(question);
+  if (long) {
+    const rest = evidenceTerms(question.replace(new RegExp(long.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' ').replace(/\([A-Z][A-Za-z]{2,7}\)/, ' '));
+    return [long.name, ...rest.filter((w) => w !== long.abbr)];
+  }
   const t = topicOf(question).toLowerCase()
     .replace(/\b(vitamin|omega|type|covid|hpv|stage|grade|class)[\s-]+([a-z]?\d{0,2}[a-z]?)\b/g, '$1-$2')
     .replace(/[^\p{L}\p{N}\s-]/gu, ' ');
@@ -134,11 +156,16 @@ export function withRecent(ranked, cites, max, now = new Date().getFullYear()) {
 }
 /** Europe PMC searches for the most cited reviews and trials with the question's subjects in the title: of all years, and of the last seven. */
 export function citedQueries(words, now = new Date().getFullYear()) {
-  const own = words.filter((w) => !GENERIC.test(w) && !ASIDE.test(w)).slice(0, 3);
+  const all = words.filter((w) => !GENERIC.test(w) && !ASIDE.test(w));
+  const own = all.slice(0, 3);
   if (own.length < 2) return [];
   const one = (w) => (w.includes(' ') || w.includes('-') ? `TITLE:"${w}"` : w.length > 4 ? `TITLE:${w.replace(/(?:es|s)$/, '')}*` : `TITLE:${w}`);
-  const base = `${own.map(one).join(' AND ')} AND (PUB_TYPE:"Meta-Analysis" OR PUB_TYPE:"Systematic Review" OR PUB_TYPE:"Randomized Controlled Trial") AND SRC:MED NOT PUB_TYPE:"Retracted Publication"`;
-  return [base, `${base} AND PUB_YEAR:[${now - 7} TO ${now}]`];
+  const build = (ws) => `${ws.map(one).join(' AND ')} AND (PUB_TYPE:"Meta-Analysis" OR PUB_TYPE:"Systematic Review" OR PUB_TYPE:"Randomized Controlled Trial") AND SRC:MED NOT PUB_TYPE:"Retracted Publication"`;
+  const base = build(own);
+  const out = [base, `${base} AND PUB_YEAR:[${now - 7} TO ${now}]`];
+  // the last thing named is often who or what it was for: "... in adolescents"
+  if (all.length > 3) out.push(build([...all.slice(0, 2), all[all.length - 1]]));
+  return out;
 }
 
 /**
@@ -192,10 +219,23 @@ export async function literature(question, max = 4) {
   }
   if (!read) throw new Error('PubMed could not be read'); // not the same as holding nothing
   const need = Math.max(2, Math.ceil(words.length * 0.6) + 1);
-  const ranked = [...seen.values()].map((a) => ({ ...a, score: overlap(a, words, cohorts) + (a.tier === 0 && !/protocol/i.test(a.title) ? 1 : 0) + Math.log10(1 + (cites.get(a.pmid) ?? 0)) + (cohorts ? cohortFit(a) : figures && FIGURES.test(a.abstract) ? 2 : 0) }))
+  const subjects = words.filter((w) => !GENERIC.test(w) && !ASIDE.test(w));
+  // a paper that nowhere names two of the question's subjects is about something else
+  const missed = (a) => subjects.filter((w) => !overlap(a, [w], cohorts)).length;
+  const onTopic = (a) => missed(a) < 2;
+  const fits = () => [...seen.values()].filter((a) => overlap(a, words, cohorts) >= need && !missed(a)).length;
+  // a new field has few trials and systematic reviews: its first studies and its reviews are the evidence
+  if (!cohorts && !figures && words.length >= 2 && fits() < 2) {
+    const more = await Promise.all([EARLY_TIER, STUDY_TIER, REVIEW_TIER].flatMap((tier) => lengths.slice(0, 2).map((n) => findArticles(words.slice(0, n).join(' '), tier, 8).then((x) => ({ ...x, tier })).catch(() => null))));
+    for (const x of more.filter(Boolean)) for (const a of x.articles) if (!seen.has(a.pmid) && a.abstract.length > 150) seen.set(a.pmid, { ...a, kind: x.tier.kind, tier: x.tier === REVIEW_TIER ? 3 : 2, early: x.tier === EARLY_TIER });
+  }
+  const year = question.match(/\bpublished\s+in\s+(20\d\d)\b/i)?.[1];
+  const ranked = [...seen.values()].map((a) => ({ ...a, score: overlap(a, words, cohorts) + (a.tier === 0 && !/protocol/i.test(a.title) ? 1 : 0) + Math.log10(1 + (cites.get(a.pmid) ?? 0)) + (year && String(a.year) === year ? 4 : 0) + (a.early ? 3 : 0) - (cohorts || figures ? 0 : missed(a) * 1.5) + (cohorts ? cohortFit(a) : figures && FIGURES.test(a.abstract) ? 2 : 0) }))
     .filter((a) => !/^(?:withdrawn|retracted)\b/i.test(a.title))
     .filter((a) => a.score >= need).sort((x, y) => y.score - x.score || Number(y.year) - Number(x.year));
   if (!ranked.length) return null;
+  const close = ranked.filter(onTopic);
+  if (close.length >= (cohorts || figures ? max : 2)) ranked.splice(0, ranked.length, ...close);
   // asked for cohort results: the cohorts themselves beside the reviews, not reviews alone
   const picked = cohorts ? [...ranked.filter((a) => a.tier === 1 && FIGURES.test(a.abstract)).slice(0, Math.ceil(max / 2)), ...ranked.filter((a) => a.tier === 0)].slice(0, max) : withRecent(ranked, cites, max);
   if (picked.length < max) picked.push(...ranked.filter((a) => !picked.includes(a)).slice(0, max - picked.length));
@@ -218,7 +258,7 @@ export function describeLiterature(lit) {
   const figuresOf = (a) => withFigures(a, lit.figures ? lit.terms : []);
   const items = arts.map((a) => `PMID ${a.pmid}${(lit.figures || lit.cohorts) && a.doi ? `, DOI ${a.doi}` : ''} (${a.year}, ${a.kind}) "${clip(a.title, lit.figures ? 200 : 120)}": ${(lit.cohorts || lit.figures) && figuresOf(a) ? `${clip(figuresOf(a), 420)} Conclusion: ` : ''}${clip(firstSentences(a.conclusion || a.abstract), 320)}`);
   return {
-    text: `Published evidence (PubMed systematic reviews and ${lit.cohorts ? 'cohort or other observational studies' : lit.figures ? 'trials and other primary studies' : 'randomised trials'}, ${arts.length} most relevant shown, searched for: ${lit.terms.join(' ')}). ${items.join(' ')} These are the authors' own ${lit.cohorts || lit.figures ? 'figures and conclusions' : 'conclusions'}, quoted from the abstracts, not a new analysis.`,
+    text: `Published evidence (PubMed systematic reviews and ${lit.cohorts ? 'cohort or other observational studies' : lit.figures || lit.articles.some((a) => a.tier === 2 || a.tier === 3) ? 'trials, other primary studies and reviews' : 'randomised trials'}, ${arts.length} most relevant shown, searched for: ${lit.terms.join(' ')}). ${items.join(' ')} These are the authors' own ${lit.cohorts || lit.figures ? 'figures and conclusions' : 'conclusions'}, quoted from the abstracts, not a new analysis.`,
     sources: arts.map((a) => a.url),
     pmids: arts.map((a) => a.pmid),
   };

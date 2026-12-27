@@ -17,6 +17,10 @@ export const COHORT_TIER = { kind: 'cohort or other observational study', filter
 // for a question that asks for one study's figures: secondary analyses and unlabelled trials too
 export const STUDY_TIER = { kind: 'primary study', filter: 'hasabstract NOT (review[pt] OR systematic review[pt] OR meta-analysis[pt] OR comment[pt] OR editorial[pt] OR letter[pt])' };
 
+// for a field too new for systematic reviews
+export const EARLY_TIER = { kind: 'clinical trial', filter: 'clinical trial[pt] NOT randomized controlled trial[pt]' };
+export const REVIEW_TIER = { kind: 'review', filter: 'hasabstract AND review[pt] NOT (systematic review[pt] OR meta-analysis[pt])' };
+
 const text = (v) => {
   if (v == null) return '';
   if (typeof v === 'string' || typeof v === 'number') return String(v);
