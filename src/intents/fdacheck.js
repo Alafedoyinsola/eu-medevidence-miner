@@ -65,6 +65,9 @@ export async function fdaCheck(claim, unverified) {
     }
   }
 
+  // "not approved for X" denies that use, not that the medicine was ever approved
+  const use = results.find((r) => r.key === 'indication');
+  if (negated && use) for (const r of results) if (r.key === 'approved') r.ok = use.ok;
   const okCount = results.filter((r) => r.ok).length;
   let verdict;
   if (okCount === results.length) verdict = results.some((r) => r.partialOnly) ? 'Mostly True' : 'True';
