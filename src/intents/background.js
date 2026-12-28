@@ -7,6 +7,7 @@ import { chat, llmEnabled, llmModel } from '../sources/llm.js';
 import { arxivPapers } from '../sources/arxiv.js';
 import { openAlexPapers } from '../sources/openalex.js';
 import { crossrefPapers, crossrefStandards } from '../sources/crossref.js';
+import { CRYPTO, eprintPapers } from '../sources/eprint.js';
 import { broadHealthSubject, topicOf } from './literature.js';
 import { articleText, search } from '../sources/wikipedia.js';
 import { splitCites, wikipediaEvidence } from './llmverdict.js';
@@ -28,7 +29,7 @@ This question asks for an evaluation. Write 5 to 8 sentences: first what each na
 const SYNTHESIS = /^\s*(?:please\s+)?(?:investigate|explore|survey)\b|\b(?:synthesi[sz]e?|synthesis|(?:literature|research|systematic|comprehensive|critical)\s+(?:review|overview|survey|summary|analysis)|state[- ]of[- ]the[- ]art)\b/i;
 export const wantsSynthesis = (q) => SYNTHESIS.test(q);
 const SYNTH = `
-This question asks for a research synthesis. Write 7 to 10 sentences: open with the overall picture; then the main named items of the kind the question asks for (standards by their number and issuing body, methods, systems, theories) and what each one covers, before anything narrower; then how the passages group or compare them; then where they disagree or what is still unsolved; end with one sentence on what this evidence can and cannot show. Combine passages rather than going through them one by one, and give a paper on a single narrow application at most a clause. Say so when a passage is a preprint or a proposal and not an adopted standard or established result. If no passage covers the exact combination asked about, explain what is established on each of its parts, with the names of the systems, proofs and results, and say in one closing sentence what is not shown. Write about the subject, never about "the passages".`;
+This question asks for a research synthesis. Write 7 to 10 sentences: open with the overall picture; then the main named items of the kind the question asks for (standards by their number and issuing body, methods, systems, theories) and what each one covers, before anything narrower; then how the passages group or compare them; then where they disagree or what is still unsolved; end with one sentence on what this evidence can and cannot show. Combine passages rather than going through them one by one, and give a paper on a single narrow application at most a clause. Say so when a passage is a preprint or a proposal and not an adopted standard or established result. If no passage covers the exact combination asked about, explain what is established on each of its parts, with the names of the systems, proofs and results, and say in one closing sentence what is not shown. Write about the subject, never about "the passages". Call a work by the name of its system or its title, with its year ("Nova (2022)"), never by where it was found ("the arXiv 2023 paper", "the OpenAlex work"). Leave out a passage that only shares a word with the question.`;
 
 // "What is the significance of the Magna Carta?" asks what it changed, not only what it is
 const MEANING = /\b(?:significan(?:ce|t)|importan(?:ce|t)|legacy|historical(?:ly)? (?:impact|influence|significant)|(?:lasting|long-term) (?:impact|influence|effects?))\b/i;
@@ -191,7 +192,7 @@ async function arxivFor(question) {
 const NESTED = /\b(?:man|woman|person|author|writer|director|actor|actress|singer|band|politician|scientist|company|team|country|city|state|film|book|novel|someone)\s+(?:who|that|which|whose|where)\b|\S\s+(?:whose|of which|in which|by whom)\b/i;
 export const isNested = (q) => NESTED.test(q);
 export function titlesIn(reply) {
-  try { return [...new Set(JSON.parse(String(reply).replace(/<think>[\s\S]*?<\/think>/g, '').match(/\{[\s\S]*\}/)[0]).titles.map((t) => String(t).trim()).filter((t) => t && t.length < 90))].slice(0, 4); } catch { return []; }
+  try { return [...new Set(JSON.parse(String(reply).replace(/<think>[\s\S]*?<\/think>/g, '').match(/\{[\s\S]*\}/)[0]).titles.map((t) => String(t).trim()).filter((t) => t && t.length < 160))].slice(0, 4); } catch { return []; }
 }
 /** The longest name a question gives: "Distribution of Industry" in "The Distribution of Industry act was passed by ...". */
 export const nameIn = (q) => (String(q).match(/\b\p{Lu}[\p{L}\d'’-]*(?:\s+(?:(?:of|the|de|van|von|da|and|&|for|in)\s+){0,2}\p{Lu}[\p{L}\d'’-]*)+/gu) ?? [])
@@ -234,16 +235,34 @@ async function askTitles(question) {
   ], { timeoutMs: 6000, maxTokens: 600, light: true }).catch(() => ''));
 }
 
+/** Titles of a field's best-known papers as the model remembers them; each must still be found in an index before it is read. */
+async function knownTitles(question) {
+  if (!llmEnabled()) return [];
+  return titlesIn(await chat([
+    { role: 'system', content: 'Name the best-known research papers that directly study the subject of a question: the founding ones and the main later systems. Reply with JSON only: {"titles": ["..."]}, up to 4 exact paper titles you are sure exist, the most important first, or [] if unsure.' },
+    { role: 'user', content: question },
+  ], { timeoutMs: 6000, maxTokens: 700, light: true }).catch(() => ''));
+}
+
+/** On cryptography: the archive its papers appear in, by the titles the field knows best and by key words. */
+async function cryptoPapers(question) {
+  if (!CRYPTO.test(question) || !(wantsSynthesis(question) || RESEARCHY.test(question))) return [];
+  const key = [...new Set(low(keyWords(question)).match(/[\p{L}\p{N}-]{3,}/gu) ?? [])].filter((w) => !VAGUE.test(w) && !ASIDE.test(w));
+  return (await eprintPapers(await knownTitles(question), key, 5)).map(asPassage);
+}
+
 async function passages(question, unread, given = []) {
   const names = technicalNames(question);
   const lead = await neededTitles(question);
-  const [found, about, wiki] = await Promise.all([
+  const [crypto, found, about, wiki] = await Promise.all([
+    cryptoPapers(question).catch((err) => { console.error(`IACR ePrint failed: ${err.message}`); return []; }),
     papersFor(question, unread).catch(() => []),
     // the article on the named technology itself, which a search on all the key words can miss
     names.length ? wikipediaEvidence(names[0], { query: names[0] }).then((all) => all.filter((e) => low(e.title) === `wikipedia: ${low(names[0])}`)).catch(() => []) : [],
     wikipediaEvidence(question, { query: keyWords(question), lead, name: lead.length ? nameIn(question) : null, meaning: wantsMeaning(question) }).catch((err) => { console.error(`Wikipedia failed: ${err.message}`); unread.push('Wikipedia'); return []; }),
   ]);
-  const papers = given.length ? interleave(given, found).slice(0, 5) : found;
+  // the archive's own papers lead; the wider search adds at most three beside them
+  const papers = crypto.length ? interleave([...crypto, ...found.slice(0, 3)], []) : given.length ? interleave(given, found).slice(0, 5) : found;
   // with papers in hand, an article that never mentions the technical name is about something else
   const every = [...about, ...wiki.filter((e) => !about.some((x) => x.url === e.url))];
   const kept = papers.length && names.length ? every.filter((e) => names.some((n) => low(`${e.title} ${e.text}`).includes(low(n)))) : every;
