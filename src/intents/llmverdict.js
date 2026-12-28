@@ -23,6 +23,8 @@ const DIMENSIONS = [
   [/\b(?:longer|longest|length|long)\b/i, ['length', 'long', 'kilometres', 'kilometers', 'miles']],
   [/\b(?:older|newer|oldest|newest|earlier|later|before|after)\b/i, ['built', 'completed', 'founded', 'opened', 'established', 'constructed', 'dedicated']],
   [/\b(?:larger|smaller|bigger|largest|smallest|biggest)\b/i, ['area', 'size', 'square', 'population', 'mass']],
+  [/\b(?:narrow(?:er|est)?|wide(?:r|st)?|broad(?:er)?|width|deep(?:er|est)?|shallow(?:er|est)?|depth|navigable|(?:big|large|small) enough)\b/i, ['wide', 'width', 'deep', 'depth', 'deepened', 'channel', 'feet', 'navigable', 'navigation']],
+  [/\b(?:ships?|vessels?|boats?|barges?)\b/i, ['shipping', 'vessels', 'barge', 'navigation', 'port']],
   [/\b(?:heavier|lighter|heaviest|weighs|weight)\b/i, ['weight', 'weighs', 'tonnes', 'tons', 'mass']],
 ];
 
@@ -54,6 +56,29 @@ export const matterOf = (q) => {
     ?? s.match(/\b(?:significance|importance|legacy|impact|influence|effects?)\s+of\s+(.+?)(?:\s+(?:in|on|to|for|today|during)\b.*)?$/i)?.[1] ?? s).replace(/^(?:the|an?)\s+/i, '').trim();
 };
 
+// "ships" and "shipping", "dredged" and "dredging" are one word here
+const root = (w) => (/^\d/.test(w) || w.length < 5 ? w.replace(/s$/, '') : w.replace(/(?:ping|ing|ed|es|s)$/, ''));
+
+/**
+ * The sentences closest to a claim. The article's own name is in most of its sentences, so it counts
+ * once at most and never alone: what is said about the subject decides. `extra` holds the words that
+ * state what the claim measures, and among sentences that share them one with a figure leads.
+ */
+export function closest(list, claim, title, extra = [], max = 4) {
+  const own = new Set(words(title.replace(/\s*\(.*\)$/, '')).map(root));
+  const said = new Set(words(claim).map(root));
+  const about = new Set([...said].filter((w) => !own.has(w)));
+  const more = new Set(extra.map(root).filter((w) => !own.has(w) && !about.has(w)));
+  return list.map((s, i) => {
+    const ws = new Set(words(s).map(root));
+    const hits = [...about].filter((w) => ws.has(w)).length;
+    const side = [...more].filter((w) => ws.has(w)).length;
+    const named = [...own].some((w) => said.has(w) && ws.has(w)) ? 1 : 0;
+    const n = hits + Math.min(side, 3) * 0.75 + (hits || side ? named * 0.5 : 0) + (side && /\d/.test(s) ? 0.5 : 0);
+    return { s, i, n, ok: hits + side + named >= 2 && hits + side > 0 };
+  }).filter((x) => x.ok).sort((a, b) => b.n - a.n || a.i - b.i).slice(0, max).map((x) => x.s);
+}
+
 /** Up to four on-topic Wikipedia passages: each article's opening and its sentences closest to the claim. */
 export async function wikipediaEvidence(claim, { query, lead = [], name = null, meaning = false } = {}) {
   const caps = (claim.match(/\b[A-Z][\p{L}\d'’-]+(?:\s+(?:of|the|de|van|von|da|and|&)?\s*[A-Z][\p{L}\d'’-]+)*/gu) ?? []).filter((n, i) => i > 0 || n.split(/\s+/).length > 1);
@@ -81,9 +106,8 @@ export async function wikipediaEvidence(claim, { query, lead = [], name = null, 
   const said = ` ${words(claim).join(' ')} `;
   const tables = await Promise.all(arts.map((a) => (/\d/.test(claim) && said.includes(` ${words(a.title.replace(/\s*\(.*\)$/, '')).join(' ')} `)
     ? articleTables(a.title).then((t) => tableEvidence(t, claim)).catch(() => '') : '')));
-  const cw = new Set(words(claim));
   // a comparison ("taller than") is settled by each subject's measurement, whose sentences use other words
-  for (const [re, extra] of DIMENSIONS) if (re.test(claim)) extra.forEach((w) => cw.add(w));
+  const extra = DIMENSIONS.filter(([re]) => re.test(claim)).flatMap(([, ws]) => ws);
   return arts.map((a, k) => {
     const paras = a.text.split('\n').map((p) => p.trim()).filter((p) => p.length > 40);
     // the article on the very thing asked about is read further: who made it is rarely in its opening
@@ -97,13 +121,7 @@ export async function wikipediaEvidence(claim, { query, lead = [], name = null, 
     const opening = clip(paras.slice(0, 2).join(' '), 900);
     // sentences that name the very thing asked about come first
     const naming = name ? sentences(paras.join(' ')).filter((s) => s.length < 600 && s.toLowerCase().includes(name.toLowerCase())).slice(0, 2) : [];
-    const scored = sentences(paras.slice(2).join(' '))
-      .filter((s) => s.length > 30 && s.length < 500)
-      .map((s) => ({ s, n: new Set(words(s).filter((w) => cw.has(w))).size }))
-      .filter((x) => x.n >= 2)
-      .sort((x, y) => y.n - x.n)
-      .slice(0, 4)
-      .map((x) => x.s);
+    const scored = closest(sentences(paras.slice(2).join(' ')).filter((s) => s.length > 30 && s.length < 500), claim, a.title, extra);
     return { title: `Wikipedia: ${a.title}`, url: a.url, text: [clip([...naming, opening, ...scored.filter((s) => !naming.includes(s))].join(' … '), naming.length ? 2400 : 1800), tables[k]].filter(Boolean).join('\n') };
   }).filter((e) => e.text.length > 60);
 }
@@ -116,7 +134,7 @@ Rules:
 - Verdicts: True (accurate), Mostly True (accurate apart from a minor detail), Mixed (parts true, parts false), Misleading (literally true but gives a false impression), Mostly False (contains a true element but is wrong on its main point), False (wrong), Unverified.
 - For a compound claim, every part must hold for True.
 Reply with JSON only, no other text:
-{"verdict": "...", "basis": "evidence" or "general knowledge", "reasoning": "two or three sentences: first state plainly whether the claim is true or false and the correct fact, then the supporting text with its citation", "cited": [numbers]}`;
+{"verdict": "...", "basis": "evidence" or "general knowledge", "reasoning": "two or three sentences: first state plainly whether the claim is true or false and the correct fact, then the supporting text with its citation, including the figure, date or name in the evidence that settles it when there is one", "cited": [numbers]}`;
 
 /** Parse the model's reply; null when it is not a usable verdict. */
 export function parseReply(text) {

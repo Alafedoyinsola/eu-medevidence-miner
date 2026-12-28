@@ -141,3 +141,17 @@ test('a standard\'s levels are read from the article\'s table', async () => {
   assert.match(ev, /4 \| ±8 kV \| ±15 kV/);
   assert.equal(tableEvidence(t, 'Paris is the capital of France'), '');
 });
+
+test('evidence sentences are picked by what they say about the subject, not by repeating its name', async () => {
+  const { closest } = await import('../src/intents/llmverdict.js');
+  const list = [
+    'The first documented European discovery of the Columbia River occurred in 1775.',
+    'Overland explorers entered the valley through the treacherous Columbia River Gorge.',
+    'Congress authorized deepening the channel from 40 to 43 feet so that large container ships can reach Portland.',
+    'Dredging has maintained the shipping channels of the lower Columbia.',
+  ];
+  const got = closest(list, 'The Columbia River is too narrow for ships.', 'Columbia River', ['channel', 'feet', 'deepened']);
+  assert.equal(got[0], list[2]);
+  assert.ok(got.includes(list[3]) && !got.includes(list[0]) && !got.includes(list[1]));
+  assert.deepEqual(closest(['There are no bridges across the river.', 'The Amazon River flows east.'], 'The Amazon River has no bridges crossing it.', 'Amazon River'), ['There are no bridges across the river.']);
+});
