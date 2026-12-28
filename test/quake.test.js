@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { keyWords, subjectOf, technicalNames, wantsMeaning } from '../src/intents/background.js';
+import { keyWords, renumber, subjectOf, technicalNames, wantsMeaning } from '../src/intents/background.js';
 import { matterOf, wikipediaEvidence } from '../src/intents/llmverdict.js';
 import { quakeCheck, quakeDates } from '../src/intents/quakecheck.js';
 import { parseArxiv } from '../src/sources/arxiv.js';
@@ -164,4 +164,11 @@ test('a question on why something matters reads the whole introduction', async (
     const q = 'What is the significance of the Testing Charter?';
     assert.match((await wikipediaEvidence(q, { query: 'significance Testing Charter', meaning: true }))[0].text, /constitution of Exampleland/);
   } finally { globalThis.fetch = real; }
+});
+
+test('sources are numbered from 1 in the order the answer cites them', () => {
+  const ev = ['a', 'b', 'c', 'd'].map((title) => ({ title }));
+  const r = renumber('First [4]. Second [2][4]. Third [2].', ev);
+  assert.equal(r.answer, 'First [1]. Second [2][1]. Third [2].');
+  assert.deepEqual(r.used.map((e) => e.title), ['d', 'b']);
 });

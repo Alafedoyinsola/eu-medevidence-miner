@@ -46,6 +46,13 @@ This question describes someone or something without naming it. Write 3 to 5 sen
 /** The numbers of the passages an answer cites. */
 export const citedIn = (answer) => new Set([...splitCites(answer).matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
 
+/** The answer with its passages numbered from 1 in the order it cites them, and those passages. */
+export function renumber(answer, ev) {
+  const text = splitCites(answer);
+  const order = [...citedIn(text)].filter((k) => ev[k - 1]);
+  return { answer: text.replace(/\[(\d+)\]/g, (m, k) => (order.includes(Number(k)) ? `[${order.indexOf(Number(k)) + 1}]` : m)), used: order.map((k) => ev[k - 1]) };
+}
+
 /** Check a model answer: it must cite, and only passages that exist. */
 export function groundedAnswer(text, n) {
   let answer;
@@ -278,8 +285,9 @@ export async function backgroundAnswer(question, unread = [], given = []) {
   }
   if (answer) answer = ownUnits(answer, ev);
   // only what the answer rests on is listed as a source
-  const cited = answer ? citedIn(answer) : null;
-  const used = ev.map((e, k) => ({ e, k: k + 1 })).filter((x) => !cited || cited.has(x.k));
+  const cited = answer ? renumber(answer, ev) : null;
+  if (cited) answer = cited.answer;
+  const used = (cited?.used ?? ev).map((e, k) => ({ e, k: k + 1 }));
   const refs = used.map(({ e, k }) => `[${k}] ${e.title.replace(/^Wikipedia: /, '')} (${e.url})`).join('; ');
   const text = answer
     ? `${answer} Sources: ${refs}. (Answer written by a language model, ${llmModel()}, from these passages, which this service fetched itself.)`
