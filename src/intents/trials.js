@@ -17,6 +17,7 @@ import { chat, llmEnabled, llmModel } from '../sources/llm.js';
 import { citationAnswer, doiOfQuoted } from './citation.js';
 import { namedPaper, paperAnswer } from './paperlookup.js';
 import { backgroundAnswer } from './background.js';
+import { geneAnswer } from './genelookup.js';
 import { missingAnswer } from './missing.js';
 import { namedTrialAnswer } from './namedtrial.js';
 
@@ -58,6 +59,9 @@ async function runResearch(input) {
   // "that release" with nothing attached or named: said plainly, not searched for
   const missing = missingAnswer(question);
   if (missing) return missing;
+  // a named human gene: from its HGNC, NCBI Gene and UniProt records
+  const gene = await geneAnswer(question).catch((err) => { console.error(`gene lookup failed: ${err.message}`); return null; });
+  if (gene) return gene;
   // the current FIFA ranking changes every few weeks: read from its table, not from article text
   const fifa = await fifaAnswer(question).catch(() => null);
   if (fifa) return fifa;
