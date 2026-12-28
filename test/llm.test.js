@@ -155,3 +155,12 @@ test('evidence sentences are picked by what they say about the subject, not by r
   assert.ok(got.includes(list[3]) && !got.includes(list[0]) && !got.includes(list[1]));
   assert.deepEqual(closest(['There are no bridges across the river.', 'The Amazon River flows east.'], 'The Amazon River has no bridges crossing it.', 'Amazon River'), ['There are no bridges across the river.']);
 });
+
+test('a completion date still ahead is marked as an estimate', async () => {
+  const { dated } = await import('../src/intents/nctlookup.js');
+  assert.equal(dated('2027-06-02', '2026-12-28'), '2027-06-02 (estimated)');
+  assert.equal(dated('2027-06', '2026-12-28'), '2027-06 (estimated)');
+  assert.equal(dated('2026-12', '2026-12-28'), '2026-12');
+  assert.equal(dated('2024-01-05', '2026-12-28'), '2024-01-05');
+  assert.equal(dated(null), 'not stated');
+});

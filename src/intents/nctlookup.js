@@ -31,10 +31,10 @@ export function studySentence(s, question) {
     { asked: has(/\bstatus\b|\bwhy\s*stopped\b|\bwhystopped\b|\bstopped\b|\bterminat|(?<!primary |secondary )\boutcome\b(?! measure)/i, q), text: `overall status ${status}` },
     { asked: has(/\bsponsor|\bfunded\b|\bfunder\b/i, q), text: `lead sponsor ${s.sponsor ?? 'not stated'}` },
     { asked: has(/\b(?:locations?|sites?|countr(?:y|ies)|cit(?:y|ies)|facilit(?:y|ies)|hospitals?|where)\b/i, q), text: sitesText(s.locations) },
-    { asked: has(/\b(?:start|completion|dates?)\b/i, q), text: `started ${s.start ?? 'not stated'}, primary completion ${s.primary_completion ?? 'not stated'}, completion ${s.completion ?? 'not stated'}` },
+    { asked: has(/\b(?:start|completion|dates?)\b/i, q), text: `started ${s.start ?? 'not stated'}, primary completion ${dated(s.primary_completion)}, study completion ${dated(s.completion)}` },
     { asked: has(/\bconditions?\b|\bdisease\b/i, q), text: `conditions ${s.conditions.join(', ') || 'not stated'}` },
     { asked: has(/\binterventions?\b|\bdrugs?\b|\barms?\b/i, q), text: `interventions ${s.interventions.join(', ') || 'not stated'}` },
-    { asked: has(/\b(?:study\s+)?design\b|\ballocation\b|\bmask(?:ing|ed)\b|\bblind(?:ed|ing)?\b|\brandomi[sz]ed\b|\bstudy type\b/i, q), text: `study type and design ${[s.study_type, s.perspective, s.model, s.allocation, s.purpose ? `purpose ${s.purpose}` : null, s.masking ? `masking ${s.masking}` : null].filter(Boolean).join(', ') || 'not stated'}` },
+    { asked: has(/\b(?:study\s+)?design\b|\ballocation\b|\bmask(?:ing|ed)\b|\bblind(?:ed|ing)?\b|\brandomi[sz]ed\b|\bstudy type\b/i, q), text: `study type and design ${[s.study_type, s.perspective, s.model, s.allocation === 'na' ? 'allocation not applicable' : s.allocation, s.purpose ? `purpose ${s.purpose}` : null, s.masking ? `masking ${s.masking}` : null].filter(Boolean).join(', ') || 'not stated'}` },
     { asked: has(/\blast\s+update|\bupdated?\b|\bfirst\s+posted\b|\bposted\b/i, q), text: `first posted ${s.first_posted ?? 'not stated'}, last update posted ${s.last_update ?? 'not stated'}` },
     { asked: has(/\bprimary (?:outcome|endpoint)s?\b|\bendpoints?\b|\bresults?\b/i, q), text: `primary outcome ${s.primary_outcomes.length ? `"${clip(s.primary_outcomes[0], 140)}"` : 'not stated'}; results ${s.has_results ? 'posted' : 'not posted'}` },
   ];
@@ -73,4 +73,10 @@ export async function nctAnswer(question) {
   const brief = clip(`${s0.id}: ${s0.status ?? '?'}, ${s0.phases.join('/') || 'no phase'}, n=${s0.enrollment ?? '?'}${studies.length > 1 ? ` (+${studies.length - 1} more)` : ''}`, 80);
   const sources = studies.flatMap((s) => [s.url, s.api_url]);
   return { answer: parts.join(' '), brief, source_count: sources.length, sources, as_of: today, ctgov: { count: studies.length, studies: studies.map((s) => ({ ...s, location_count: s.locations?.length ?? 0, locations: (s.locations ?? []).slice(0, 25) })) } };
+}
+
+/** A completion date still ahead is the sponsor's estimate, and is said to be one. */
+export function dated(d, today = new Date().toISOString().slice(0, 10)) {
+  if (!d) return 'not stated';
+  return d > today.slice(0, d.length) ? `${d} (estimated)` : d;
 }
