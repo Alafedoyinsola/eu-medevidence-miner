@@ -165,11 +165,13 @@ async function valueCheck(claim) {
   if (verdict === 'False' && !other && !s.named && (national || (gap(best) < 0.1 && !SHARED.test(best.id)))) return null;
   const unit = /\.(?:ZS|ZG)$/.test(best.id) ? '%' : '';
   const said = `${s.op === '>' ? 'above ' : s.op === '<' ? 'below ' : s.op === '>=' ? 'at least ' : s.op === '<=' ? 'at most ' : ''}${show(s.value)}${unit}`;
-  const lead = verdict === 'True' ? `The claim is true: the figure stated, ${said}, agrees with the World Bank's.`
+  // one sentence that stands alone: what was measured, where, when and the figure
+  const was = `in ${s.year}, ${best.name.replace(/^([A-Z])(?=[a-z])/, (c) => c.toLowerCase())} in ${place.name} was ${show(best.v)}${unit}`;
+  const lead = verdict === 'True' ? `The claim is true: ${was}, ${s.op === '=' ? `which agrees with the ${s.about ? 'approximate ' : ''}figure stated, ${said}` : `which is ${said}`}.`
     : once.length && verdict === 'Mostly True' ? `The claim gives a figure since revised: ${s.value}${unit} was the World Bank's for ${s.year} in its ${once.length > 1 ? `releases from ${once[0]} to ${once.at(-1)}` : `${once[0]} release`}, and it now gives ${show(best.v)}${unit}.`
     : other ? `The claim is false: ${s.value}${unit} is the World Bank's figure for ${other}, not ${s.year}. For ${s.year} it gives ${show(best.v)}${unit}.`
-    : verdict === 'Mostly True' ? `The claim is close: it states ${said}, and the World Bank gives ${show(best.v)}${unit}.`
-      : `The claim is false: it states ${said}, but the World Bank gives ${show(best.v)}${unit}.`;
+    : verdict === 'Mostly True' ? `The claim is close: ${was}, and it states ${said}.`
+      : `The claim is false: ${was}, not ${said}.`;
   const facts = read.map((r) => `World Bank, ${r.name}, ${place.name}, ${s.year}: ${show(r.v)}${unit}${r.updated ? ` (data updated ${r.updated})` : ''}.`).join(' ');
   const reasoning = `${lead} ${facts}`;
   return {
