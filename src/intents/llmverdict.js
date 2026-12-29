@@ -80,6 +80,17 @@ export function closest(list, claim, title, extra = [], max = 4) {
   }).filter((x) => x.ok).sort((a, b) => b.n - a.n || a.i - b.i).slice(0, max).map((x) => x.s);
 }
 
+// "When was the Land Rover Defender first built?": the sentence that dates it may share no other word with the question
+const WHEN = /^\s*(?:(?:in|on)\s+)?(?:when|(?:what|which)\s+(?:year|date|day|month|decade))\b/i;
+export const asksWhen = (q) => WHEN.test(q);
+const BEGAN = /\b(?:began|begun|started|introduced|launched|unveiled|debuted|built|constructed|completed|founded|established|created|invented|published|released|opened|renamed|entered (?:production|service)|production)\b/i;
+/** Sentences that date a beginning, an opening or a renaming, those on the thing asked about first. */
+export function datedSentences(list, claim, title, max = 5) {
+  const own = words(title).filter((w) => words(claim).includes(w));
+  return list.map((s, i) => ({ s, i, n: (/\b(?:began|first|original\w*|introduced|entered)\b/i.test(s) ? 1 : 0) + (/\bproduction\b/i.test(s) ? 0.5 : 0) + own.filter((w) => words(s).includes(w)).length / Math.max(1, own.length) }))
+    .filter((x) => /\b(?:1\d{3}|20\d\d)\b/.test(x.s) && BEGAN.test(x.s) && x.n >= 1).sort((a, b) => b.n - a.n || a.i - b.i).slice(0, max).map((x) => x.s);
+}
+
 /** Up to four on-topic Wikipedia passages: each article's opening and its sentences closest to the claim. */
 export async function wikipediaEvidence(claim, { query, lead = [], name = null, meaning = false } = {}) {
   const caps = (claim.match(/\b[A-Z][\p{L}\d'’-]+(?:\s+(?:of|the|de|van|von|da|and|&)?\s*[A-Z][\p{L}\d'’-]+)*/gu) ?? []).filter((n, i) => i > 0 || n.split(/\s+/).length > 1);
@@ -123,6 +134,10 @@ export async function wikipediaEvidence(claim, { query, lead = [], name = null, 
     // sentences that name the very thing asked about come first
     const naming = name ? sentences(paras.join(' ')).filter((s) => s.length < 600 && s.toLowerCase().includes(name.toLowerCase())).slice(0, 2) : [];
     const scored = closest(sentences(paras.slice(2).join(' ')).filter((s) => s.length > 30 && s.length < 500), claim, a.title, extra);
+    if (query && asksWhen(claim) && words(a.title.replace(/\s*\(.*\)$/, '')).every((w) => said.includes(` ${w} `))) {
+      const dated = datedSentences(sentences(paras.slice(2).join(' ')).filter((s) => s.length > 30 && s.length < 500), claim, a.title);
+      return { title: `Wikipedia: ${a.title}`, url: a.url, text: [opening, clip(dated.join(' … '), 1600)].filter(Boolean).join(' … ') };
+    }
     return { title: `Wikipedia: ${a.title}`, url: a.url, text: [clip([...naming, opening, ...scored.filter((s) => !naming.includes(s))].join(' … '), naming.length ? 2400 : 1800), tables[k]].filter(Boolean).join('\n') };
   }).filter((e) => e.text.length > 60);
 }
@@ -134,6 +149,7 @@ Rules:
 - If neither the evidence nor certain general knowledge settles it (opinions, predictions, private or very recent events, vague text that is not a claim), answer "Unverified".
 - Verdicts: True (accurate), Mostly True (accurate apart from a minor detail), Mixed (parts true, parts false), Misleading (literally true but gives a false impression), Mostly False (contains a true element but is wrong on its main point), False (wrong), Unverified.
 - For a compound claim, every part must hold for True.
+- When two or more passages state the settling fact, cite each of them.
 Reply with JSON only, no other text:
 {"verdict": "...", "basis": "evidence" or "general knowledge", "reasoning": "two or three sentences: first state plainly whether the claim is true or false and the correct fact, then the supporting text with its citation, including the figure, date or name in the evidence that settles it when there is one", "cited": [numbers]}`;
 
