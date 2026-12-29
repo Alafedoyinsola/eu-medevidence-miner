@@ -50,17 +50,21 @@ export async function geneAnswer(question) {
   const parts = [];
   if (wantsProvenance(question)) {
     const pc = cite('W3C PROV-DM', 'https://www.w3.org/TR/prov-dm/');
+    const dated = [g.modified && `HGNC record last modified ${g.modified} [1]`, up?.version && `UniProt entry version ${up.version}, updated ${up.updated} ${uc}`].filter(Boolean).join('; ');
+    // the fields are named first, then filled in: a reader wants the list before the values
     parts.push(
-      `An answer linking the human gene ${g.symbol}${other} to public reference databases should carry, for every fact: the source database, the stable record identifier, the record's URL, its version or last-modified date, the time it was retrieved, and the evidence behind the fact. No single standard fixes this exact list; it is the minimum that lets a reader find the same record again and check it.`,
-      `Field by field, with the values for ${g.symbol}: (1) entity: approved symbol ${g.symbol}, name "${g.name}", species Homo sapiens (NCBI taxonomy ID 9606) [1];`,
-      `(2) source database and record identifier: ${ids};`,
-      `(3) record URL: for example ${g.url};`,
-      `(4) record version or date: ${[g.modified && `HGNC record last modified ${g.modified} [1]`, up?.version && `UniProt entry version ${up.version}, updated ${up.updated} ${uc}`].filter(Boolean).join('; ') || 'as the database states it'};`,
-      `(5) retrieval time and method: ${now.slice(0, 19)}Z, through the HGNC, MyGene.info and UniProt APIs;`,
-      `(6) genome assembly for any coordinate: ${ncbi?.pos ? `GRCh38, chromosome ${ncbi.pos.chr}:${num(ncbi.pos.start)}-${num(ncbi.pos.end)} ${nc}` : 'GRCh38 or GRCh37, always named'};`,
-      '(7) evidence for each statement: a PubMed ID or evidence code, and whether it was curated or computed;',
-      '(8) how the link was made: mapped by the database\'s own cross-reference or matched on the symbol, since symbols change and identifiers do not.',
-      `In the W3C provenance model these correspond to the entity, the activity that retrieved it, the agent responsible, and what it was derived from ${pc}.`,
+      `Each fact in an answer linking the human gene ${g.symbol}${other} to public reference databases needs these provenance fields: source database; stable record identifier; record URL; record version or last-updated date; retrieval timestamp; the query or access method used; how the gene was mapped to the record; the supporting evidence (PubMed ID or evidence code); and the source's licence or terms.\n`,
+      `\nThe same fields filled in for ${g.symbol}:\n`,
+      `- Entity: ${g.symbol}, "${g.name}", Homo sapiens (NCBI taxonomy ID 9606) [1]\n`,
+      `- Source databases and record identifiers: ${ids}\n`,
+      `- Record URLs: ${[g.url, g.entrez && `https://www.ncbi.nlm.nih.gov/gene/${g.entrez}`, up?.url].filter(Boolean).join(' ; ')}\n`,
+      `- Record version or date: ${dated || 'as each database states it'}\n`,
+      `- Retrieval timestamp: ${now.slice(0, 19)}Z\n`,
+      `- Query and access method: approved symbol "${g.symbol}", through the HGNC, MyGene.info and UniProt APIs\n`,
+      '- Mapping: the cross-references in the HGNC record, not a match on the symbol alone, because symbols change and identifiers do not\n',
+      `- Genome assembly, for any coordinate: ${ncbi?.pos ? `GRCh38, chromosome ${ncbi.pos.chr}:${num(ncbi.pos.start)}-${num(ncbi.pos.end)} ${nc}` : 'GRCh38 or GRCh37, always named'}\n`,
+      '- Evidence: a PubMed ID or evidence code for each statement, marked as curated or computed\n',
+      `\nThese fields let a reader find the same record again and check it. They fit the W3C provenance model, which records the entity, the activity that produced it, the agent responsible and what it was derived from ${pc}. No single standard fixes this exact list.`,
     );
   } else {
     parts.push(`${g.symbol}${other} is the approved symbol for the human gene "${g.name}"${g.type ? `, classed as ${g.type}` : ''}${g.location ? `, at ${g.location}` : ''} [1].`);
@@ -73,7 +77,7 @@ export async function geneAnswer(question) {
   }
   const sources = src.map((s) => s.u);
   return {
-    answer: `${parts.join(' ')} Sources: ${src.map((s, k) => `[${k + 1}] ${s.t} (${s.u})`).join('; ')}. Records read ${now.slice(0, 10)}.`,
+    answer: `${parts.join(' ').replace(/\n +/g, '\n')} Sources: ${src.map((s, k) => `[${k + 1}] ${s.t} (${s.u})`).join('; ')}. Records read ${now.slice(0, 10)}.`,
     brief: clip(`gene ${g.symbol}: ${question}`, 80), source_count: sources.length, sources, parsed: null, as_of: now.slice(0, 10), ctis: null, isrctn: null,
   };
 }
