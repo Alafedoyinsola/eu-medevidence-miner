@@ -19,6 +19,30 @@ export function sitesText(locations = []) {
   return `${locations.length} locations in ${countries.length} countr${countries.length > 1 ? 'ies' : 'y'} (${countries.slice(0, 15).map(([c, n]) => `${c} ${n}`).join(', ')}${countries.length > 15 ? ` and ${countries.length - 15} more` : ''}), including ${locations.slice(0, 5).map(name).join(' | ')}`;
 }
 
+const DRUG = /\b[a-z]{3,}(?:mab|nib|ciclib|parib|rasib|glutide|gliflozin|gliptin|statin|platin|taxel|leucel|nercept|tacept|bercept|sartan|prazole|conazole|navir|tegravir|buvir)\b/gi;
+
+/** A drug the question ties to the study that the record does not list as given: said, not passed over. */
+export function drugNote(s, question) {
+  if (nctIds(question).length !== 1 || s.given_text === undefined) return '';
+  const has = (t, d) => t.toLowerCase().includes(d);
+  const off = [...new Set((question.match(DRUG) ?? []).map((d) => d.toLowerCase()))].filter((d) => !has(s.given_text, d));
+  if (!off.length) return '';
+  const does = s.interventions.length ? ` The registered interventions are: ${s.interventions.slice(0, 6).join(', ')}.` : ' The record lists no interventions.';
+  return ` Note on the drug named in the question: ${off.map((d) => (has(s.about_text ?? '', d) ? `${d} appears only in the record's description or eligibility text, not as a registered intervention` : `the record does not mention ${d} by that name`)).join('; ')}.${does}`;
+}
+
+/** What this study's own design leaves open, from its record. */
+export function designLimits(s) {
+  const trial = s.study_type === 'interventional';
+  return [
+    trial && (s.model === 'single group' || s.arms === 1) ? 'it has a single group and no control arm, so it cannot show a treatment effect by comparison' : trial && s.allocation === 'non randomized' ? 'participants are not randomised, so groups may differ from the start' : s.study_type === 'observational' ? 'it is observational, so it can show associations but not cause' : null,
+    trial && s.masking === 'none' ? 'it is open label (no masking)' : null,
+    s.purpose === 'basic science' ? 'its stated purpose is basic science, not testing a treatment' : null,
+    s.enrollment > 0 && s.enrollment < 100 ? `the ${s.enrollment_type === 'estimated' ? 'planned ' : ''}sample is small (${s.enrollment})` : null,
+    s.enrollment_type === 'estimated' ? 'enrollment is a target, not a count of people enrolled' : null,
+  ].filter(Boolean).join('; ');
+}
+
 /** One study's answer, the asked-for fields first. */
 export function studySentence(s, question) {
   const q = question;
@@ -42,12 +66,12 @@ export function studySentence(s, question) {
   const core = [0, 1, 2, 3];
   const order = [...fields.filter((f) => f.asked), ...core.map((i) => fields[i]).filter((f) => !f.asked)];
   const limits = has(/\blimitations?\b|\bcaveats?\b|\buncertaint|\bevidence\b/i, q)
-    ? ` Limitations: this is the sponsor-entered registry record, not peer-reviewed findings; status and enrollment can lag the study itself (last update posted ${s.last_update ?? 'not stated'}); results are ${s.has_results ? 'posted on the registry but not appraised here' : 'not posted, so nothing here speaks to efficacy or safety'}.`
+    ? ` Limitations: this is the sponsor-entered registry record, not peer-reviewed findings; status and enrollment can lag the study itself (last update posted ${s.last_update ?? 'not stated'}); results are ${s.has_results ? 'posted on the registry but not appraised here' : 'not posted, so nothing here speaks to efficacy or safety'}.${designLimits(s) ? ` For this study in particular: ${designLimits(s)}.` : ''}`
     : '';
   // asked for the record on a given day: what it says now held then if it has not changed since
   const day = q.match(/\bas (?:of|at)\s+(20\d\d-\d\d-\d\d)\b/i)?.[1];
   const then = day && s.last_update ? (s.last_update <= day ? ` The record was last updated on ${s.last_update}, so this is also what it said on ${day}.` : ` The record was updated on ${s.last_update}, after ${day}, so it may have read differently then.`) : '';
-  return `${s.id} ("${clip(s.title ?? s.official_title ?? 'untitled', 120)}"): ${order.map((f) => f.text).join('; ')}.${then}${limits}`;
+  return `${s.id} ("${clip(s.title ?? s.official_title ?? 'untitled', 120)}"): ${order.map((f) => f.text).join('; ')}.${drugNote(s, question)}${then}${limits}`;
 }
 
 /** The research answer for the NCT numbers a question names, or null when none is on ClinicalTrials.gov. */

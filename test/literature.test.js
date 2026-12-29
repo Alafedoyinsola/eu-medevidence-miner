@@ -60,7 +60,15 @@ test('a model answer to a general question must cite passages that exist', () =>
   assert.equal(groundedAnswer(j('The tower was completed in 1889 for the World Fair.'), 2), null);
 });
 
-import { studySentence } from '../src/intents/nctlookup.js';
+import { designLimits, drugNote, studySentence } from '../src/intents/nctlookup.js';
+test('a drug the question names but the study does not give is pointed out, with the limits of its design', () => {
+  const s = { given_text: 'Study of samples. Blood sample', about_text: 'Checkpoint inhibitors such as pembrolizumab', interventions: ['Blood sample'], study_type: 'interventional', model: 'single group', masking: 'none', purpose: 'basic science', enrollment: 50, enrollment_type: 'estimated', allocation: 'na', arms: 1 };
+  assert.match(drugNote(s, 'Status of NCT00000001 (pembrolizumab lung cancer)?'), /pembrolizumab appears only in the record's description.*interventions are: Blood sample/);
+  assert.match(drugNote(s, 'Status of NCT00000001 (nivolumab)?'), /does not mention nivolumab by that name/);
+  assert.equal(drugNote({ ...s, given_text: 'Pembrolizumab 200 mg' }, 'Status of NCT00000001 (pembrolizumab)?'), '');
+  assert.equal(drugNote(s, 'Status of NCT00000001 and NCT00000002 (nivolumab)?'), '');
+  assert.match(designLimits(s), /no control arm.*open label.*basic science.*planned sample is small \(50\)/);
+});
 const study = { id: 'NCT00000001', title: 'A study', status: 'Recruiting', phases: ['Phase 3'], enrollment: 100, enrollment_type: 'estimated', sponsor: 'Acme', conditions: ['Asthma'], interventions: [], primary_outcomes: [], has_results: false, study_type: 'Interventional', allocation: 'Randomized', masking: 'Double', first_posted: '2024-01-02', last_update: '2025-03-04' };
 test('a study answer gives design, update date and limitations when asked', () => {
   const t = studySentence(study, 'Give the status, study design, and last update date for NCT00000001. State evidence limitations clearly.');

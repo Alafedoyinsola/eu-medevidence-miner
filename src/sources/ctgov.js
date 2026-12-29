@@ -44,6 +44,10 @@ export async function ctgovStudy(nct) {
       masking: words(d.designInfo?.maskingInfo?.masking),
       conditions: p.conditionsModule?.conditions ?? [],
       interventions: (p.armsInterventionsModule?.interventions ?? []).map((x) => x.name).filter(Boolean),
+      // everything said about what is given, and what the background only mentions
+      given_text: [id_.briefTitle, id_.officialTitle, ...(p.armsInterventionsModule?.interventions ?? []).flatMap((x) => [x.name, x.description, ...(x.otherNames ?? [])]), ...(p.armsInterventionsModule?.armGroups ?? []).flatMap((x) => [x.label, x.description])].filter(Boolean).join(' '),
+      about_text: [p.descriptionModule?.briefSummary, p.descriptionModule?.detailedDescription, p.eligibilityModule?.eligibilityCriteria, ...(p.conditionsModule?.keywords ?? [])].filter(Boolean).join(' '),
+      arms: (p.armsInterventionsModule?.armGroups ?? []).length,
       sponsor: sp.leadSponsor?.name ?? null,
       locations: (p.contactsLocationsModule?.locations ?? []).map((l) => ({ facility: l.facility ?? null, city: l.city ?? null, country: l.country ?? null })),
       primary_outcomes: (out.primaryOutcomes ?? []).map((o) => o.measure).filter(Boolean),
