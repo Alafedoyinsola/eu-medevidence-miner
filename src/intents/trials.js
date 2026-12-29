@@ -12,6 +12,7 @@ import { designsAnswer } from './designs.js';
 import { fifaAnswer } from './fifaranking.js';
 import { namesNoCondition, registerCounts } from './registercounts.js';
 import { EUCT_QUESTION, euctAnswer } from './euctlookup.js';
+import { EUDRACT_RE, eudractAnswer } from './eudractlookup.js';
 import { asksForEvidence, asksForFigures, broadHealthSubject, describeLiterature, healthQuestion, literature, onSubject, summarise, topicOf } from './literature.js';
 import { chat, llmEnabled, llmModel } from '../sources/llm.js';
 import { citationAnswer, doiOfQuoted } from './citation.js';
@@ -50,6 +51,11 @@ async function runResearch(input) {
   if (EUCT_QUESTION.test(question)) {
     const e = await euctAnswer(question);
     if (e) return e;
+  }
+  // an older EU trial ("EudraCT 2020-005444-35"): answered from the EU Clinical Trials Register
+  if (question.match(EUDRACT_RE)) {
+    const e = await eudractAnswer(question);
+    if (e) { console.log(JSON.stringify({ rq: clip(question, 600), brief: e.brief, sources: e.source_count })); return e; }
   }
   // a trial named by its ISRCTN number: answered from its own record
   if (ISRCTN_QUESTION.test(question)) {
