@@ -44,6 +44,23 @@ This question asks about overall health effects. Write 5 to 7 sentences: open wi
 const STEPS = `
 This question describes someone or something without naming it. Write 3 to 5 sentences, one for each step, each with its citation: first who or what the passages say outright did the thing named, and in whose government or company or in what setting; then what is asked about that person or thing, with full dates; then, if the question's description does not fit exactly (the person never held that office, say), state that and give the same facts for the one it most likely means. An event before someone took office did not happen under them.`;
 
+// "Analyze the Geological Survey of Queensland gold production records for the Hodgkinson Goldfield":
+// the agency only keeps the records, and a search on its name finds articles on the agency
+const KEEPER = /\b(?:survey|bureau|agency|office|institute|authority|department|ministry|administration|commission|board|service|council|archives?|registry|organi[sz]ation)\b/i;
+const HELD = /^(.*?)\b(records?|data|datasets?|statistics|figures|estimates|reports?|returns)\s+(?:for|of|on|about|from|in|at)\s+(?:the\s+)?(.+)$/i;
+/** { keeper, topic, subject } when a question asks for the records an agency holds on a named place or thing, else null. */
+export function heldRecords(q) {
+  const m = String(q).replace(/\s*\([A-Z][A-Z\d-]+\)/g, '').replace(/[?!.]+\s*$/, '').match(HELD);
+  if (!m) return null;
+  const NAME = /\p{Lu}[\p{L}\d'’-]*(?:\s+(?:(?:of|the|and|&|for)\s+)*\p{Lu}[\p{L}\d'’-]*)+/gu;
+  const keeper = (m[1].match(NAME) ?? []).map((n) => n.replace(/^(?:Please\s+)?(?:Analy[sz]e|Assess|Evaluate|Examine|Review|Summari[sz]e|Describe|Explain|Compare|Discuss|Investigate|Explore)\s+(?:the\s+)?/i, '')).find((n) => KEEPER.test(n));
+  const subject = m[3].match(/^\p{Lu}[\p{L}\d'’-]*(?:\s+(?:(?:of|the|and|&)\s+)*\p{Lu}[\p{L}\d'’-]*)*/u)?.[0];
+  const topic = keeper && m[1].slice(m[1].indexOf(keeper) + keeper.length).replace(/^['’]s?\b/, '').replace(/[^\p{L}\p{N}\s-]/gu, ' ').trim().toLowerCase();
+  return keeper && subject && topic ? { keeper, topic, subject } : null;
+}
+const RECORDS = `
+This question asks about the records an agency holds. Write 6 to 9 sentences: open with the overall picture the figures give for the place or thing asked about; then every production or measurement figure the passages state for it, each with its unit, its period and the mine, area or series it belongs to, in order of time; then the trend they show (start, peak, decline) and what explains it; then the geology or setting in a sentence, if given; then how far the figures can be compared (a total for the whole field or one mine, part of the period, ore or metal). Never add up figures or present one mine's output as the whole field's. End with one sentence saying which body holds the official records and that these figures come from the cited passages, not from that body's own dataset, unless a passage is that dataset.`;
+
 /** The numbers of the passages an answer cites. */
 export const citedIn = (answer) => new Set([...splitCites(answer).matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
 
@@ -111,6 +128,8 @@ export function pickPapers(found, ws) {
  * collects the sources that failed, so an answer never passes a failed search off as an empty one.
  */
 async function papersFor(question, unread) {
+  const held = heldRecords(question);
+  if (held) return (await publishedFor([low(held.subject).split(/\s+/)[0], held.topic.split(/\s+/)[0]], unread)).slice(0, 3);
   const assess = wantsAssessment(question);
   const explains = !RESEARCHY.test(question) && !assess;
   if (explains && !EXPLAINS.test(question)) return [];
@@ -213,6 +232,12 @@ async function firstPage(titles) {
 
 /** The articles such a question needs: on what it names, and those that join that name to the rest of what is asked. */
 async function neededTitles(question) {
+  const held = heldRecords(question);
+  if (held) {
+    const [first] = held.subject.split(/\s+/);
+    const found = await Promise.all([search(`"${held.subject}" ${held.topic}`, 5), search(`"${first}" ${low(held.subject.slice(first.length))} ${held.topic}`, 4)].map((p) => p.catch(() => [])));
+    return [...new Set(found.flat())].slice(0, 6);
+  }
   const work = workIn(question);
   if (work) {
     const [own, said] = await Promise.all([firstPage(work).catch(() => null), llmEnabled() ? askTitles(question) : []]);
@@ -253,19 +278,26 @@ async function cryptoPapers(question) {
 
 async function passages(question, unread, given = []) {
   const names = technicalNames(question);
+  const held = heldRecords(question);
   const lead = await neededTitles(question);
   const [crypto, found, about, wiki] = await Promise.all([
     cryptoPapers(question).catch((err) => { console.error(`IACR ePrint failed: ${err.message}`); return []; }),
     papersFor(question, unread).catch(() => []),
     // the article on the named technology itself, which a search on all the key words can miss
     names.length ? wikipediaEvidence(names[0], { query: names[0] }).then((all) => all.filter((e) => low(e.title) === `wikipedia: ${low(names[0])}`)).catch(() => []) : [],
-    wikipediaEvidence(question, { query: keyWords(question), lead, name: lead.length ? nameIn(question) : null, meaning: wantsMeaning(question) }).catch((err) => { console.error(`Wikipedia failed: ${err.message}`); unread.push('Wikipedia'); return []; }),
+    wikipediaEvidence(question, { query: keyWords(question), lead, name: lead.length ? held?.subject ?? nameIn(question) : null, meaning: wantsMeaning(question) }).catch((err) => { console.error(`Wikipedia failed: ${err.message}`); unread.push('Wikipedia'); return []; }),
   ]);
   // the archive's own papers lead; the wider search adds at most three beside them
   const papers = crypto.length ? interleave([...crypto, ...found.slice(0, 3)], []) : given.length ? interleave(given, found).slice(0, 5) : found;
   // with papers in hand, an article that never mentions the technical name is about something else
   const every = [...about, ...wiki.filter((e) => !about.some((x) => x.url === e.url))];
   const kept = papers.length && names.length ? every.filter((e) => names.some((n) => low(`${e.title} ${e.text}`).includes(low(n)))) : every;
+  if (held) {
+    // articles found on the topic alone are about another place
+    const on = (e) => low(`${e.title} ${e.text}`).includes(low(held.subject.split(/\s+/)[0]));
+    const some = every.filter(on);
+    return [...(some.length ? some : every).slice(0, 5), ...papers.filter(on).slice(0, 3)];
+  }
   // an evaluation needs both: what the thing is (articles) and what studies found about it (papers)
   if (wantsAssessment(question)) return [...kept.slice(0, 3), ...papers.slice(0, 4)];
   if (wantsSynthesis(question) && papers.length >= 3) return [...papers, ...kept.slice(0, 1)];
@@ -288,8 +320,9 @@ export async function backgroundAnswer(question, unread = [], given = []) {
   const docs = ev.map((e, k) => `[${k + 1}] ${e.title}\n${e.text}`).join('\n\n');
   let answer = null;
   if (llmEnabled()) {
-    const long = wantsAssessment(question) || wantsSynthesis(question);
-    const messages = [{ role: 'system', content: SYSTEM + (wantsAssessment(question) ? ASSESS : wantsSynthesis(question) ? SYNTH : isNested(question) ? STEPS : wantsMeaning(question) ? WHY : broadHealthSubject(question) ? BROAD : '') }, { role: 'user', content: `Question: ${question}\n\n${docs}${keySentences(question, ev)}` }];
+    const held = heldRecords(question);
+    const long = held || wantsAssessment(question) || wantsSynthesis(question);
+    const messages = [{ role: 'system', content: SYSTEM + (held ? RECORDS : wantsAssessment(question) ? ASSESS : wantsSynthesis(question) ? SYNTH : isNested(question) ? STEPS : wantsMeaning(question) ? WHY : broadHealthSubject(question) ? BROAD : '') }, { role: 'user', content: `Question: ${question}\n\n${docs}${keySentences(question, ev)}` }];
     const t0 = Date.now();
     const ask = (m, timeoutMs) => chat(m, { maxTokens: long ? 3000 : 1500, timeoutMs }).catch((err) => { console.error(`background answer failed: ${err.message}`); return null; });
     const text = await ask(messages, 15000);

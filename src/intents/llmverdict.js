@@ -25,6 +25,7 @@ const DIMENSIONS = [
   [/\b(?:larger|smaller|bigger|largest|smallest|biggest)\b/i, ['area', 'size', 'square', 'population', 'mass']],
   [/\b(?:narrow(?:er|est)?|wide(?:r|st)?|broad(?:er)?|width|deep(?:er|est)?|shallow(?:er|est)?|depth|navigable|(?:big|large|small) enough)\b/i, ['wide', 'width', 'deep', 'depth', 'deepened', 'channel', 'feet', 'navigable', 'navigation']],
   [/\b(?:ships?|vessels?|boats?|barges?)\b/i, ['shipping', 'vessels', 'barge', 'navigation', 'port']],
+  [/\b(?:production|output|yields?|produc(?:ed|es|ing))\b/i, ['produced', 'production', 'yielded', 'output', 'ounces', 'tonnes', 'tons', 'barrels']],
   [/\b(?:heavier|lighter|heaviest|weighs|weight)\b/i, ['weight', 'weighs', 'tonnes', 'tons', 'mass']],
 ];
 
