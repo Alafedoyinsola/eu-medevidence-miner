@@ -10,6 +10,7 @@ import { crossrefPapers, crossrefStandards } from '../sources/crossref.js';
 import { CRYPTO, eprintPapers } from '../sources/eprint.js';
 import { broadHealthSubject, topicOf } from './literature.js';
 import { articleText, search } from '../sources/wikipedia.js';
+import { whoFigures } from '../sources/who.js';
 import { asksWhen, splitCites, wikipediaEvidence } from './llmverdict.js';
 
 const SYSTEM = `You answer a research question using only the numbered passages given.
@@ -38,7 +39,10 @@ const WHY = `
 This question asks why something matters. Write 5 to 7 sentences instead: open with the main reason it matters, in one sentence, naming the principle it set down or the change it brought; then what it is, with its date, the people who made it and why; then its direct results; then its later influence, naming each country, document, law, movement or field the passages name; then how it is regarded today, including where historians or researchers correct the popular view. Never credit it with something the passages do not say.`;
 
 const DATE = `
-This question asks for a date. Open with the date itself, as exact as the passages give it, and what happened then. If the thing first appeared under another name, was renamed later, or grew out of an earlier model or version, give those dates too, each with what it is the date of, so that no reading of the question is left out. If the passages give different dates, say so.`;
+This question asks for a date. Write 2 to 4 sentences, never one alone. Open with the date itself, as exact as the passages give it, and what happened then. If the thing first appeared under another name, was renamed later, or grew out of an earlier model or version, give those dates too, each with what it is the date of, so that no reading of the question is left out. If the passages give different dates, say so.`;
+
+const FIGURES = `
+This question asks for official figures, and a passage gives the World Health Organization's own. Write 3 to 6 sentences: open with the latest figure for the main thing asked about, with its year, unit and uncertainty range; then the other figures that answer the question; then how they changed over the years given, with the values at both ends; then, in a sentence, what the other passages add to explain them, if anything. Call an estimate an estimate, and keep each figure with its own year. When places are compared, say which is higher for each measure.`;
 
 const BROAD = `
 This question asks about overall health effects. Write 5 to 7 sentences: open with one sentence naming the two to four effects with the best support; then give each one with the figures and the kind of evidence behind it (pooled trials, cohort studies, laboratory work), the reviews that pool most studies first; then what is not shown or is disputed; then any harms or limits on intake the passages give. Say when evidence only shows an association. Leave out, or put last in a clause, a finding on one narrow patient group.`;
@@ -279,17 +283,21 @@ async function cryptoPapers(question) {
   return (await eprintPapers(await knownTitles(question), key, 5)).map(asPassage);
 }
 
-async function passages(question, unread, given = []) {
+async function passages(asked, unread, given = []) {
+  // in lower case the agency's initials are an ordinary word, and a search finds the article "Who"
+  const question = /[a-z]/.test(asked) ? asked.replace(/\bWHO\b/g, 'World Health Organization') : asked;
   const names = technicalNames(question);
   const held = heldRecords(question);
   const lead = await neededTitles(question);
-  const [crypto, found, about, wiki] = await Promise.all([
+  const [figures, crypto, found, about, wiki] = await Promise.all([
+    whoFigures(question).catch((err) => { console.error(`WHO failed: ${err.message}`); return []; }),
     cryptoPapers(question).catch((err) => { console.error(`IACR ePrint failed: ${err.message}`); return []; }),
     papersFor(question, unread).catch(() => []),
     // the article on the named technology itself, which a search on all the key words can miss
     names.length ? wikipediaEvidence(names[0], { query: names[0] }).then((all) => all.filter((e) => low(e.title) === `wikipedia: ${low(names[0])}`)).catch(() => []) : [],
     wikipediaEvidence(question, { query: keyWords(question), lead, name: lead.length ? held?.subject ?? nameIn(question) : null, meaning: wantsMeaning(question) }).catch((err) => { console.error(`Wikipedia failed: ${err.message}`); unread.push('Wikipedia'); return []; }),
   ]);
+  if (figures.length) return [...figures, ...wiki.filter((e) => !/^Wikipedia: World Health Organization$/.test(e.title)).slice(0, 3), ...given.slice(0, 2)];
   // the archive's own papers lead; the wider search adds at most three beside them
   const papers = crypto.length ? interleave([...crypto, ...found.slice(0, 3)], []) : given.length ? interleave(given, found).slice(0, 5) : found;
   // with papers in hand, an article that never mentions the technical name is about something else
@@ -325,7 +333,7 @@ export async function backgroundAnswer(question, unread = [], given = []) {
   if (llmEnabled()) {
     const held = heldRecords(question);
     const long = held || wantsAssessment(question) || wantsSynthesis(question);
-    const messages = [{ role: 'system', content: SYSTEM + (held ? RECORDS : wantsAssessment(question) ? ASSESS : wantsSynthesis(question) ? SYNTH : isNested(question) ? STEPS : asksWhen(question) ? DATE : wantsMeaning(question) ? WHY : broadHealthSubject(question) ? BROAD : '') }, { role: 'user', content: `Question: ${question}\n\n${docs}${keySentences(question, ev)}` }];
+    const messages = [{ role: 'system', content: SYSTEM + (ev.some((e) => e.figures) ? FIGURES : held ? RECORDS : wantsAssessment(question) ? ASSESS : wantsSynthesis(question) ? SYNTH : isNested(question) ? STEPS : asksWhen(question) ? DATE : wantsMeaning(question) ? WHY : broadHealthSubject(question) ? BROAD : '') }, { role: 'user', content: `Question: ${question}\n\n${docs}${keySentences(question, ev)}` }];
     const t0 = Date.now();
     const ask = (m, timeoutMs) => chat(m, { maxTokens: long ? 3000 : 1500, timeoutMs }).catch((err) => { console.error(`background answer failed: ${err.message}`); return null; });
     const text = await ask(messages, 15000);

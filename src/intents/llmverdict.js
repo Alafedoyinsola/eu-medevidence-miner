@@ -4,6 +4,7 @@
 // writes the verdict; it never fetches anything, and a verdict it cannot ground is labelled as such.
 import { cached, clip } from '../http.js';
 import { chat, llmModel } from '../sources/llm.js';
+import { whoFigures } from '../sources/who.js';
 import { articleTables, articleText, search, titleFor } from '../sources/wikipedia.js';
 
 /** Grouped citations one by one: "[1, 2, 6]" and "[2-4]" become "[1][2][6]" and "[2][3][4]". */
@@ -91,6 +92,14 @@ export function datedSentences(list, claim, title, max = 5) {
     .filter((x) => /\b(?:1\d{3}|20\d\d)\b/.test(x.s) && BEGAN.test(x.s) && x.n >= 1).sort((a, b) => b.n - a.n || a.i - b.i).slice(0, max).map((x) => x.s);
 }
 
+// "Australia produced more gold than China": the articles on each country's own output say who leads
+const OUTPUT = /\b(\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]+)*)\s+(?:\w+\s+)?(?:produce[sd]?|mine[sd]?|producing|mining)\s+(?:more|less|as much|the most)\s+([a-z]+(?: ore)?)\s+than\s+(?:the\s+)?(\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]+)*)/u;
+/** Titles of the articles that settle a claim on which of two countries produces more of something. */
+export function outputTitles(claim) {
+  const m = String(claim).match(OUTPUT);
+  return m ? [m[3], m[1]].flatMap((c) => [`${m[2][0].toUpperCase()}${m[2].slice(1)} mining in ${c}`, `${m[2][0].toUpperCase()}${m[2].slice(1)} production in ${c}`]) : [];
+}
+
 /** Up to four on-topic Wikipedia passages: each article's opening and its sentences closest to the claim. */
 export async function wikipediaEvidence(claim, { query, lead = [], name = null, meaning = false } = {}) {
   const caps = (claim.match(/\b[A-Z][\p{L}\d'’-]+(?:\s+(?:of|the|de|van|von|da|and|&)?\s*[A-Z][\p{L}\d'’-]+)*/gu) ?? []).filter((n, i) => i > 0 || n.split(/\s+/).length > 1);
@@ -110,6 +119,12 @@ export async function wikipediaEvidence(claim, { query, lead = [], name = null, 
   if (lead.length) {
     const own = (await Promise.all(lead.map((t) => titleFor(t).catch(() => null)))).filter(Boolean);
     titles.splice(0, titles.length, ...[...new Set([...own, ...titles])].slice(0, 6));
+  }
+  const goods = query ? [] : outputTitles(claim);
+  if (goods.length) {
+    const thing = goods[0].split(' ')[0].toLowerCase();
+    const own = (await Promise.all(goods.map((t) => titleFor(t).catch(() => null)))).filter((t) => t?.toLowerCase().includes(thing));
+    titles.splice(0, titles.length, ...[...new Set([...own, ...titles])].slice(0, 4));
   }
   const main = meaning ? await titleFor(matterOf(claim)).catch(() => null) : null;
   if (main) titles.splice(0, titles.length, ...[...new Set([main, ...titles])].slice(0, 4));
@@ -206,8 +221,8 @@ export async function llmRewrite(claim, result) {
  */
 export async function llmVerdict(claim, prior) {
   return cached(`llm|${claim}`, 6 * 3600_000, async () => {
-    const wiki = await wikipediaEvidence(claim).catch(() => []);
-    const ev = [...wiki];
+    const [figures, wiki] = await Promise.all([whoFigures(claim).catch(() => []), wikipediaEvidence(claim).catch(() => [])]);
+    const ev = [...figures, ...wiki];
     // what the register / review checks found is evidence too ("no EMA record for X" is a finding)
     if (prior?.reasoning && !/could not be read/i.test(prior.reasoning)) {
       ev.push({ title: 'Checks of official registers and PubMed by this service', url: prior.sources?.[0], text: clip(prior.reasoning, 900) });
