@@ -216,6 +216,15 @@ export async function llmRewrite(claim, result) {
   });
 }
 
+const AGAIN = `You judged this from memory. Memory of figures and rankings is often wrong, so read the passages once more, sentence by sentence. If any sentence states or implies whether the claim holds (a ranking such as "the largest since 2007" covers every later year, a total, a date, a name), judge by that sentence, even against your first answer, cite its passage and set "basis" to "evidence". Only if no sentence bears on it, judge again on its own merits with "basis" "general knowledge". Reply with the same JSON only.`;
+const side = (v) => (/True$/.test(v) ? 1 : /False$/.test(v) ? -1 : 0);
+/** Of a verdict from memory and a second look at the passages: the one to give, or null when they disagree and neither rests on the evidence. */
+export function settle(first, second) {
+  if (!second) return first;
+  if (!second.general && second.cited.length && second.verdict !== 'Unverified') return second;
+  return second.verdict !== 'Unverified' && side(second.verdict) !== side(first.verdict) ? null : first;
+}
+
 /**
  * The model's verdict on `claim`, or null (no evidence, no usable reply, the model failing): the
  * caller then keeps its own answer. `prior` is the rule-based Unverified answer, passed on as context.
@@ -229,7 +238,14 @@ export async function llmVerdict(claim, prior) {
       ev.push({ title: 'Checks of official registers and PubMed by this service', url: prior.sources?.[0], text: clip(prior.reasoning, 900) });
     }
     const user = `Claim: ${claim}\n\nEvidence:\n${ev.length ? ev.map((e, i) => `[${i + 1}] ${e.title}\n${e.text}`).join('\n\n') : '(none found)'}`;
-    const reply = parseReply(await chat([{ role: 'system', content: SYSTEM }, { role: 'user', content: user }]));
+    const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }];
+    const text = await chat(messages);
+    let reply = parseReply(text);
+    // a verdict from memory can come out either way on another day: the passages are read once more
+    if (reply?.general && reply.verdict !== 'Unverified' && ev.length) {
+      const second = await chat([...messages, { role: 'assistant', content: text }, { role: 'user', content: AGAIN }], { timeoutMs: 12000 }).then(parseReply).catch(() => null);
+      reply = settle(reply, second);
+    }
     if (!reply) return null;
     if (reply.verdict === 'Unverified') return { ...reply, sources: ev.map((e) => e.url).filter(Boolean).slice(0, 3) };
     const used = reply.cited.map((n) => ev[n - 1]).filter(Boolean);

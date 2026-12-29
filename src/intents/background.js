@@ -346,6 +346,8 @@ export async function backgroundAnswer(question, unread = [], given = []) {
       answer = again && groundedAnswer(again, ev.length);
     }
   }
+  // what the articles beside official figures do not say is no part of the answer
+  if (answer && ev.some((e) => e.figures)) answer = answer.replace(/\s*(?:The|None of the) other passages\b[^.]*\.(?=\s|$)/g, '').trim();
   if (answer) answer = ownUnits(answer, ev);
   // only what the answer rests on is listed as a source
   const cited = answer ? renumber(answer, ev) : null;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { placesIn, whoFigures, whoIndicators, yearly } from '../src/sources/who.js';
-import { outputTitles } from '../src/intents/llmverdict.js';
+import { outputTitles, settle } from '../src/intents/llmverdict.js';
 
 const C = [['NGA', 'Nigeria'], ['NER', 'Niger'], ['GIN', 'Guinea'], ['GNQ', 'Equatorial Guinea'], ['WLD', 'World']].map(([id, name]) => ({ id, name, names: [name.toLowerCase()] }));
 
@@ -50,4 +50,13 @@ test('the country list of the WHO stands in when the World Bank is down', async 
     const { whoFigures } = await import('./src/sources/who.js');
     console.log((await whoFigures('maternal mortality rate in Kenya'))[0].text);`;
   assert.match(execFileSync(process.execPath, ['--input-type=module', '-e', src], { encoding: 'utf8' }), /figures for Kenya.*149 in 2023/);
+});
+
+test('a verdict from memory gives way to the passages, and is dropped when it does not hold', () => {
+  const memory = (verdict) => ({ verdict, general: true, cited: [] });
+  const read = { verdict: 'False', general: false, cited: [1] };
+  assert.equal(settle(memory('True'), read), read);
+  assert.equal(settle(memory('True'), memory('False')), null);
+  assert.equal(settle(memory('True'), memory('Mostly True')).verdict, 'True');
+  assert.equal(settle(memory('True'), null).verdict, 'True');
 });
