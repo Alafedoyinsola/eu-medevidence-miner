@@ -78,3 +78,12 @@ test('a sentence giving degrees is read even when it never says temperature', ()
   const list = ['Lightning is a discharge.', 'The air around a flash of lightning reaches 30,000 °C.', 'Rain falls at 10 °C.'];
   assert.equal(heatSentences(list, 'Lightning')[0], list[1]);
 });
+
+test('a comparison is not settled by one sentence that shares its words', async () => {
+  const { isThin } = await import('../src/intents/factcheck.js');
+  const w = ['https://en.wikipedia.org/wiki/Mount_Everest'];
+  assert.ok(isThin({ claim: 'Mount Everest is taller than K2.', verdict: 'Mostly True', reasoning: 'x', sources: w }));
+  assert.ok(!isThin({ claim: 'Canberra is the capital of Australia.', verdict: 'True', reasoning: 'x', sources: w }));
+  assert.ok(!isThin({ claim: 'Goldfish have a three-second memory.', verdict: 'Mostly False', brief: 'False: Wikipedia, common misconceptions', reasoning: 'x', sources: w }));
+  assert.ok(!isThin({ claim: 'Peru was higher than Chile.', verdict: 'True', reasoning: 'x', sources: ['https://data.worldbank.org/x'] }));
+});

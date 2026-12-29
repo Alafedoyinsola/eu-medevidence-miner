@@ -25,7 +25,7 @@ import { statCheck } from './statcheck.js';
 import { generalCheck } from './general.js';
 import { citationCheck } from './citation.js';
 import { holderCheck } from './holdercheck.js';
-import { llmRewrite, llmVerdict } from './llmverdict.js';
+import { compared, llmRewrite, llmVerdict } from './llmverdict.js';
 import { llmEnabled, llmModel } from '../sources/llm.js';
 
 const REGULATORY = /\b(authori[sz]\w*|approv\w*|licen[sc]\w*|ema|marketing|market|withdrawn|refused|rejected|orphan|biosimilars?|generics?|conditional\w*|suspended|additional monitoring|black triangle|exceptional circumstances|register\w*)\b/i;
@@ -261,10 +261,18 @@ export async function factCheck(input) {
   return out.result;
 }
 
+/** A verdict from one Wikipedia sentence that shares the claim's words: too thin for a comparison, or when only most words agree. */
+export const isThin = (r) => r.verdict !== 'Unverified' && (r.sources ?? []).length > 0 && r.sources.every((u) => /en\.wikipedia\.org/.test(u)) && !/common misconceptions/i.test(`${r.brief} ${r.reasoning}`)
+  && (/^Mostly /.test(r.verdict) || compared(r.claim).length > 0);
+
 async function decide(input) {
   const { noRewrite, ...r } = await rulesCheck(input);
   // a label answer lists the label's own fields; rewording would only lose them
   if (!llmEnabled() || noRewrite) return { result: r, by: noRewrite ? (noRewrite === true ? 'label' : noRewrite) : 'rules' };
+  if (isThin(r)) {
+    const m = await llmVerdict(r.claim, null).catch((err) => { console.error('LLM verdict failed:', err.message); return null; });
+    if (m && m.verdict !== 'Unverified') return { result: { claim: r.claim, verdict: m.verdict, brief: clip(`${m.verdict}: ${m.reasoning}`, 80), answer: `${m.verdict}. ${m.reasoning}`, reasoning: m.reasoning, sources: m.sources }, by: 'model' };
+  }
   if (r.verdict !== 'Unverified') {
     // keep the rule verdict and its sources; have the model state it plainly, correct fact first
     if (/could not be read/i.test(r.reasoning)) return { result: r, by: 'rules' };
