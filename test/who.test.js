@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { placesIn, whoFigures, whoIndicators, yearly } from '../src/sources/who.js';
-import { outputTitles, rankings, settle } from '../src/intents/llmverdict.js';
+import { compared, heatSentences, outputTitles, rankings, settle } from '../src/intents/llmverdict.js';
 
 const C = [['NGA', 'Nigeria'], ['NER', 'Niger'], ['GIN', 'Guinea'], ['GNQ', 'Equatorial Guinea'], ['WLD', 'World']].map(([id, name]) => ({ id, name, names: [name.toLowerCase()] }));
 
@@ -65,4 +65,16 @@ test('the sentences that rank producers are set out for a claim on output', () =
   const ev = [{ text: 'Gold is a metal. China has been the largest gold producer since 2007.' }];
   assert.match(rankings('Australia produced more gold than China in 2020.', ev), /\[1\] China has been the largest gold producer since 2007/);
   assert.equal(rankings('Paris is larger than Berlin.', ev), '');
+});
+
+test('both sides of a comparison are read', () => {
+  assert.deepEqual(compared('A bolt of lightning is hotter than the surface of the Sun.'), ['Lightning', 'Sun']);
+  assert.deepEqual(compared('The Eiffel Tower is taller than the Statue of Liberty.'), ['Eiffel Tower', 'Statue of Liberty']);
+  assert.deepEqual(compared('Venus is hotter than Mercury.'), ['Venus', 'Mercury']);
+  assert.deepEqual(compared('Vitamin C prevents colds.'), []);
+});
+
+test('a sentence giving degrees is read even when it never says temperature', () => {
+  const list = ['Lightning is a discharge.', 'The air around a flash of lightning reaches 30,000 °C.', 'Rain falls at 10 °C.'];
+  assert.equal(heatSentences(list, 'Lightning')[0], list[1]);
 });

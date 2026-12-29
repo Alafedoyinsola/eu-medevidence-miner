@@ -27,6 +27,7 @@ const DIMENSIONS = [
   [/\b(?:narrow(?:er|est)?|wide(?:r|st)?|broad(?:er)?|width|deep(?:er|est)?|shallow(?:er|est)?|depth|navigable|(?:big|large|small) enough)\b/i, ['wide', 'width', 'deep', 'depth', 'deepened', 'channel', 'feet', 'navigable', 'navigation']],
   [/\b(?:ships?|vessels?|boats?|barges?)\b/i, ['shipping', 'vessels', 'barge', 'navigation', 'port']],
   [/\b(?:production|output|yields?|produc(?:ed|es|ing))\b/i, ['produced', 'production', 'yielded', 'output', 'ounces', 'tonnes', 'tons', 'barrels']],
+  [/\b(?:hot(?:ter|test)?|cold(?:er|est)?|warm(?:er|est)?|cool(?:er|est)?|temperatures?)\b/i, ['temperature', 'temperatures', 'celsius', 'kelvin', 'fahrenheit', 'degrees', 'hot', 'surface']],
   [/\b(?:heavier|lighter|heaviest|weighs|weight)\b/i, ['weight', 'weighs', 'tonnes', 'tons', 'mass']],
 ];
 
@@ -100,6 +101,23 @@ export function outputTitles(claim) {
   return m ? [m[3], m[1]].flatMap((c) => [`${m[2][0].toUpperCase()}${m[2].slice(1)} mining in ${c}`, `${m[2][0].toUpperCase()}${m[2].slice(1)} production in ${c}`]) : [];
 }
 
+// "A bolt of lightning is hotter than the surface of the Sun" compares lightning and the Sun
+const COMPARES = /^(.{2,60}?)\s+(?:is|are|was|were|has|have|had|weighs?|lives?|runs?|grows?)\s+(?:\w+\s+){0,2}?(?:(?:more|less|fewer)\s+[\w-]+(?:\s+[\w-]+)?|[a-z]{2,}er(?:\s+[a-z]+)?)\s+than\s+(?:(?:that|those)\s+of\s+)?(.{2,60}?)(?:\s+(?:in|by|at|on|during|since|as of)\s+.*)?[.?!]*$/i;
+const HEAT = /\b(?:hot|cold|warm|cool)(?:t?er|t?est)?\b|\btemperatures?\b/i;
+const DEGREES = /\d\s?°\s?[CF]\b|\d\s?K\b|\bkelvins?\b|\bdegrees (?:Celsius|Fahrenheit)\b/;
+/** Sentences that state a temperature, those naming the thing itself first: they may not use the word. */
+export function heatSentences(list, title, max = 2) {
+  const own = words(title.replace(/\s*\(.*\)$/, '')).map(root);
+  return list.map((s, i) => ({ s, i, n: own.filter((w) => words(s).map(root).includes(w)).length + (/\btemperatures?\b|\bheat\w*|\bas hot\b/i.test(s) ? 1 : 0) + (/\b(?:surface|plasma|channel|average|mean)\b/i.test(s) ? 0.5 : 0) }))
+    .filter((x) => DEGREES.test(x.s)).sort((a, b) => b.n - a.n || a.i - b.i).slice(0, max).map((x) => x.s);
+}
+const PART = /^(?:(?:average|mean|total|maximum|surface)\s+)*(?:surface|core|bolt|flash|strike|temperature|height|population|area|size|mass|weight|length|depth|speed|volume|diameter|gravity|top|centre|center)\s+of\s+(?:an?\s+|the\s+)?/i;
+/** The two things a claim compares, as an encyclopedia names them, or [] when it compares nothing. */
+export function compared(claim) {
+  const m = String(claim).trim().match(COMPARES);
+  return m ? [m[1], m[2]].map((x) => x.trim().replace(/^(?:an?|the)\s+/i, '').replace(PART, '').replace(/^./, (c) => c.toUpperCase())) : [];
+}
+
 /** Up to four on-topic Wikipedia passages: each article's opening and its sentences closest to the claim. */
 export async function wikipediaEvidence(claim, { query, lead = [], name = null, meaning = false } = {}) {
   const caps = (claim.match(/\b[A-Z][\p{L}\d'’-]+(?:\s+(?:of|the|de|van|von|da|and|&)?\s*[A-Z][\p{L}\d'’-]+)*/gu) ?? []).filter((n, i) => i > 0 || n.split(/\s+/).length > 1);
@@ -126,9 +144,15 @@ export async function wikipediaEvidence(claim, { query, lead = [], name = null, 
     const own = (await Promise.all(goods.map((t) => titleFor(t).catch(() => null)))).filter((t) => t?.toLowerCase().includes(thing));
     titles.splice(0, titles.length, ...[...new Set([...own, ...titles])].slice(0, 4));
   }
+  const pair = query || goods.length ? [] : compared(claim);
+  if (pair.length) {
+    // each side's own article states its own measurement
+    const own = (await Promise.all(pair.map((t) => titleFor(t).catch(() => null)))).filter(Boolean);
+    titles.splice(0, titles.length, ...[...new Set([...own, ...titles])].slice(0, 4));
+  }
   const main = meaning ? await titleFor(matterOf(claim)).catch(() => null) : null;
   if (main) titles.splice(0, titles.length, ...[...new Set([main, ...titles])].slice(0, 4));
-  const arts = (await Promise.all(titles.map((t) => articleText(t).catch(() => null)))).filter(Boolean);
+  const arts = (await Promise.all(titles.map((t) => articleText(t).catch(() => null)))).filter((a) => a && !/\bmay (?:also )?refer to:/i.test(a.text.slice(0, 250)));
   // a claim with figures about something named in it: the article's tables may be the only place that states them
   const said = ` ${words(claim).join(' ')} `;
   const tables = await Promise.all(arts.map((a) => (/\d/.test(claim) && said.includes(` ${words(a.title.replace(/\s*\(.*\)$/, '')).join(' ')} `)
@@ -148,7 +172,9 @@ export async function wikipediaEvidence(claim, { query, lead = [], name = null, 
     const opening = clip(paras.slice(0, 2).join(' '), 900);
     // sentences that name the very thing asked about come first
     const naming = name ? sentences(paras.join(' ')).filter((s) => s.length < 600 && s.toLowerCase().includes(name.toLowerCase())).slice(0, 2) : [];
-    const scored = closest(sentences(paras.slice(2).join(' ')).filter((s) => s.length > 30 && s.length < 500), claim, a.title, extra);
+    const body = sentences(paras.slice(2).join(' ')).filter((s) => s.length > 30 && s.length < 500);
+    const heat = !query && HEAT.test(claim) ? heatSentences(body, a.title) : [];
+    const scored = [...heat, ...closest(body, claim, a.title, extra).filter((s) => !heat.includes(s))].slice(0, 5);
     if (query && asksWhen(claim) && words(a.title.replace(/\s*\(.*\)$/, '')).every((w) => said.includes(` ${w} `))) {
       const dated = datedSentences(sentences(paras.slice(2).join(' ')).filter((s) => s.length > 30 && s.length < 500), claim, a.title);
       return { title: `Wikipedia: ${a.title}`, url: a.url, text: [opening, clip(dated.join(' … '), 1600)].filter(Boolean).join(' … ') };
@@ -166,6 +192,7 @@ Rules:
 - For a compound claim, every part must hold for True.
 - A passage settles the claim, and is cited, when it implies the answer without using the claim's words: "the world's largest producer since 2007" settles which of two countries produced more in any later year.
 - A round figure holds when the exact one rounds to it at the precision the claim uses: 99.98 supports "100", 8,848.86 supports "8,849". Say True and give the exact figure; do not mark a claim down for ordinary rounding unless it says "exactly".
+- For a claim that compares two things, give the measurement of each with its unit, each cited to the passage that states it, and say plainly which is greater and by roughly how much.
 - When two or more passages state the settling fact, cite each of them.
 Reply with JSON only, no other text:
 {"verdict": "...", "basis": "evidence" or "general knowledge", "reasoning": "two or three sentences: first state plainly whether the claim is true or false and the correct fact, then the supporting text with its citation, including the figure, date or name in the evidence that settles it when there is one", "cited": [numbers]}`;
