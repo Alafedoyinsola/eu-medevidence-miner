@@ -217,6 +217,14 @@ export async function llmRewrite(claim, result) {
   });
 }
 
+/** For a claim on which country produces more: the passages' sentences that rank producers, set out for the model. */
+export function rankings(claim, ev) {
+  const thing = outputTitles(claim)[0]?.split(' ')[0].toLowerCase();
+  if (!thing) return '';
+  const said = ev.flatMap((e, k) => sentences(e.text).filter((s) => s.length < 500 && s.toLowerCase().includes(thing) && /\b(?:largest|biggest|leading|top|overtook|surpassed|ranked)\b/i.test(s) && /\b(?:producer|production|output|produced)\b/i.test(s)).slice(0, 2).map((s) => `[${k + 1}] ${s.trim()}`)).slice(0, 5);
+  return said.length ? `\n\nWhat the passages say about who produces most (judge by these; a country that has been the largest since some year produced more than every other country in each later year, unless a passage says it lost the place):\n${said.join('\n')}` : '';
+}
+
 const AGAIN = `You judged this from memory. Memory of figures and rankings is often wrong, so read the passages once more, sentence by sentence. If any sentence states or implies whether the claim holds (a ranking such as "the largest since 2007" covers every later year, a total, a date, a name), judge by that sentence, even against your first answer, cite its passage and set "basis" to "evidence". Only if no sentence bears on it, judge again on its own merits with "basis" "general knowledge". Reply with the same JSON only.`;
 const side = (v) => (/True$/.test(v) ? 1 : /False$/.test(v) ? -1 : 0);
 /** Of a verdict from memory and a second look at the passages: the one to give, or null when they disagree and neither rests on the evidence. */
@@ -238,7 +246,7 @@ export async function llmVerdict(claim, prior) {
     if (prior?.reasoning && !/could not be read/i.test(prior.reasoning)) {
       ev.push({ title: 'Checks of official registers and PubMed by this service', url: prior.sources?.[0], text: clip(prior.reasoning, 900) });
     }
-    const user = `Claim: ${claim}\n\nEvidence:\n${ev.length ? ev.map((e, i) => `[${i + 1}] ${e.title}\n${e.text}`).join('\n\n') : '(none found)'}`;
+    const user = `Claim: ${claim}\n\nEvidence:\n${ev.length ? ev.map((e, i) => `[${i + 1}] ${e.title}\n${e.text}`).join('\n\n') : '(none found)'}${rankings(claim, ev)}`;
     const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }];
     const text = await chat(messages);
     let reply = parseReply(text);

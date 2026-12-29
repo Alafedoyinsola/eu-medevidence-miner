@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { placesIn, whoFigures, whoIndicators, yearly } from '../src/sources/who.js';
-import { outputTitles, settle } from '../src/intents/llmverdict.js';
+import { outputTitles, rankings, settle } from '../src/intents/llmverdict.js';
 
 const C = [['NGA', 'Nigeria'], ['NER', 'Niger'], ['GIN', 'Guinea'], ['GNQ', 'Equatorial Guinea'], ['WLD', 'World']].map(([id, name]) => ({ id, name, names: [name.toLowerCase()] }));
 
@@ -59,4 +59,10 @@ test('a verdict from memory gives way to the passages, and is dropped when it do
   assert.equal(settle(memory('True'), memory('False')), null);
   assert.equal(settle(memory('True'), memory('Mostly True')).verdict, 'True');
   assert.equal(settle(memory('True'), null).verdict, 'True');
+});
+
+test('the sentences that rank producers are set out for a claim on output', () => {
+  const ev = [{ text: 'Gold is a metal. China has been the largest gold producer since 2007.' }];
+  assert.match(rankings('Australia produced more gold than China in 2020.', ev), /\[1\] China has been the largest gold producer since 2007/);
+  assert.equal(rankings('Paris is larger than Berlin.', ev), '');
 });
