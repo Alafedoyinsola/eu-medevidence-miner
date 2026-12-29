@@ -36,9 +36,11 @@ export function byWords(words, max = 8, all = load()) {
 export const CRYPTO = /\b(?:zk\w*|snarks?|starks?|zero[- ]knowledge|cryptograph\w*|cryptanaly\w*|rollups?|encrypt\w*|homomorphic|post[- ]quantum|multi[- ]?party computation|mpc|(?:digital|threshold|ring|blind|aggregate|group|bls|schnorr|ecdsa) signatures?|commitment schemes?|proof[- ]carrying|verifiable (?:computation|delay|random)\w*|hash functions?|elliptic curves?|lattice-based|secret sharing|key exchange)\b/i;
 
 /** Up to `max` papers with abstracts: the ones whose titles are given and really exist there, then by key words. */
-export async function eprintPapers(titles, words, max = 5) {
+export async function eprintPapers(titles, words, max = 5, about = null) {
   const named = titles.map((t) => byTitle(t)).filter(Boolean);
   const picked = [...new Map([...named, ...byWords(words, named.length > 1 ? 3 : max)].map((p) => [p.id, p])).values()].slice(0, max + 1);
   const got = await Promise.all(picked.map((p) => read(p.id).catch((e) => { console.error(`IACR ePrint failed: ${e.message}`); return null; })));
-  return got.filter((p) => p && p.abstract.length > 100).slice(0, max);
+  // found by key words alone, a paper must also be on the setting asked about
+  const sure = new Set(named.map((p) => p.id));
+  return got.filter((p, i) => p && p.abstract.length > 100 && (!about || sure.has(picked[i].id) || about.test(`${p.title} ${p.abstract}`))).slice(0, max);
 }
