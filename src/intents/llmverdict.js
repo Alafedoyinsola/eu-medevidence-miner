@@ -193,6 +193,7 @@ Rules:
 - A passage settles the claim, and is cited, when it implies the answer without using the claim's words: "the world's largest producer since 2007" settles which of two countries produced more in any later year.
 - A round figure holds when the exact one rounds to it at the precision the claim uses: 99.98 supports "100", 8,848.86 supports "8,849". Say True and give the exact figure; do not mark a claim down for ordinary rounding unless it says "exactly".
 - For a claim that compares two things, give the measurement of each with its unit, each cited to the passage that states it, and say plainly which is greater and by roughly how much.
+- Give every figure in the units its passage states. Never convert a unit yourself or print a converted figure no passage gives; when the units differ, compare them in words ("several times higher").
 - When two or more passages state the settling fact, cite each of them.
 Reply with JSON only, no other text:
 {"verdict": "...", "basis": "evidence" or "general knowledge", "reasoning": "two or three sentences: first state plainly whether the claim is true or false and the correct fact, then the supporting text with its citation, including the figure, date or name in the evidence that settles it when there is one", "cited": [numbers]}`;
