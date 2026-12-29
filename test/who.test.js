@@ -9,6 +9,7 @@ test('a question on national health figures is told apart from one on treatment'
   assert.equal(whoIndicators('What are the WHO malaria estimates for Nigeria?')[0], 'MALARIA_EST_CASES');
   assert.equal(whoIndicators('How many people are living with HIV in Kenya?')[0], 'HIV_0000000001');
   assert.equal(whoIndicators('Malaria vaccine trials in Nigeria: number of cases prevented'), null);
+  assert.ok(whoIndicators('Malaria killed more than 100,000 people in Nigeria in 2020.'));
   assert.equal(whoIndicators('What aids digestion rates?'), null);
   assert.equal(whoIndicators('Who discovered the malaria parasite?'), null);
 });
@@ -21,7 +22,9 @@ test('a longer place name is not read as the shorter one inside it', () => {
 test('only the whole population is read, and a projection is left out', () => {
   const r = (TimeDim, Dim1, Value, Dim3 = null) => ({ TimeDim, Dim1, Dim3, Value, NumericValue: 1 });
   assert.deepEqual(yearly([r(2020, 'SEX_BTSX', '1 234 567 [1 000 000-2 000 000]'), r(2020, 'SEX_MLE', '5'), r(2030, null, '9')], 2026), { 2020: '1,234,567 (range 1,000,000 to 2,000,000)' });
-  assert.deepEqual(yearly([r(2020, null, '1'), r(2020, 'OTHER', '2')], 2026), {});
+  assert.deepEqual(yearly([r(2020, null, '1'), r(2020, 'OTHER', '2'), r(2019, null, '3')], 2026), { 2019: '3' });
+  const age = (Dim2, Value) => ({ ...r(2021, 'SEX_BTSX', Value), Dim2 });
+  assert.deepEqual(yearly([age('AGEGROUP_YEARS15-29', '20'), age('AGEGROUP_YEARSALL', '17'), age('AGEGROUP_YEARS70PLUS', '25')], 2026), { 2021: '17' });
 });
 
 test('the passage states the latest figure and the year asked about', async () => {

@@ -27,7 +27,7 @@ const TOPICS = [
   [/\bnurses\b/i, ['HWF_0006']],
 ];
 const COPIES = { MDG_0000000020: 'SH.TBS.INCD' };
-const MEASURE = /\b(?:cases?|deaths?|incidence|prevalence|rates?|burden|estimat\w+|statistics|figures|data|numbers?|how many|how common|mortality|coverage|expectancy|infections?|consumption|per (?:capita|100|1,?000|10,?000)|per ?cent|living with|died|doctors|nurses|physicians)\b|%/i;
+const MEASURE = /\b(?:cases?|deaths?|incidence|prevalence|rates?|burden|estimat\w+|statistics|figures|data|numbers?|how many|how common|mortality|coverage|expectancy|infections?|consumption|per (?:capita|100|1,?000|10,?000)|per ?cent|living with|die[sd]?|kill(?:s|ed)?|doctors|nurses|physicians)\b|%/i;
 // studies of a treatment are not answered by a national count
 const OTHER = /\b(?:trials?|efficacy|treatments?|drugs?|therap(?:y|ies)|vaccines? (?:work|efficacy|safety)|mechanisms?|genes?|symptoms?)\b/i;
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -65,8 +65,14 @@ const spaced = (v) => String(v).replace(/(\d)[ \u00a0](?=\d{3}(?!\d))/g, '$1,').
 export function yearly(rows, now = new Date().getUTCFullYear()) {
   const whole = rows.filter((r) => r.Value && r.NumericValue != null && r.TimeDim <= now && !/^SEX_(?:MLE|FMLE)$/.test(r.Dim1 ?? '') && (!r.Dim3 || /_TOTL$/.test(r.Dim3)));
   const out = {};
-  for (const r of whole) { if (out[r.TimeDim]) return {}; out[r.TimeDim] = spaced(r.Value); }
-  return out;
+  // some years are also given by age group: the row for all ages is the one meant
+  const twice = new Set();
+  const all = (r) => /(?:YEARSALL|_TOTAL)$/.test(r.Dim2 ?? '');
+  for (const r of [...whole].sort((a, b) => all(b) - all(a))) {
+    if (!out[r.TimeDim]) out[r.TimeDim] = { r, v: spaced(r.Value) };
+    else if (!all(out[r.TimeDim].r) || all(r)) twice.add(String(r.TimeDim));
+  }
+  return Object.fromEntries(Object.entries(out).filter(([y]) => !twice.has(y)).map(([y, x]) => [y, x.v]));
 }
 
 // the World Bank's list knows the everyday names; the WHO's own stands in when that service is down
