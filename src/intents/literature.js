@@ -288,7 +288,7 @@ export function describeLiterature(lit) {
 const SUMMARY = `You answer a health research question from the numbered PubMed abstracts given, and nothing else.
 Write 2 to 4 plain sentences that answer the question directly (what the trials or reviews found, with effect sizes when the abstracts state them), citing each claim as [PMID n] using only the PMIDs given.
 An association seen in a cohort is not a cause: word it as an association.
-If the abstracts do not answer the question, say so. When studies differ, say so, give the newest reviews and largest trials first with their years, and do not rest the answer on older ones alone. When asked for figures, open with the one study that matches the population, intervention and outcome asked about: each group's rate, the effect size and both bounds of its confidence interval, what was compared, and its DOI when given; say whether the interval includes no effect. No advice, no outside facts.
+If the abstracts do not answer the question, say so. State who was studied only as the abstract gives it: a trial in people aged 60 to 80 is described as that, never as including many of the narrower group asked about. When studies differ, say so, give the newest reviews and largest trials first with their years, and do not rest the answer on older ones alone. When asked for figures, open with the one study that matches the population, intervention and outcome asked about: each group's rate, the effect size and both bounds of its confidence interval, what was compared, and its DOI when given; say whether the interval includes no effect. No advice, no outside facts.
 Reply as JSON: {"answer": "..."}`;
 
 /** A short direct answer written by the model from the articles' abstracts, or null. */
@@ -299,7 +299,7 @@ export async function summarise(question, lit, chat) {
   const known = new Set(arts.map((a) => a.pmid));
   const dois = Object.fromEntries(arts.filter((a) => a.doi).map((a) => [a.doi, a.pmid]));
   const t0 = Date.now();
-  const reply = await chat(messages, { maxTokens: 1500, timeoutMs: 20000 });
+  const reply = (await chat(messages, { maxTokens: 1500, timeoutMs: 20000 })).replace(/\s*【\s*(PMID[^】]*)】/g, " [$1]");
   // a unit the abstract does not give for its figure is taken out
   const checked = (text) => text && ownUnits(text, arts.map((a) => ({ title: a.title, text: a.abstract || a.conclusion || '' })), (part) => [...part.matchAll(/PMID:?\s*(\d+)/gi)].map((m) => arts.find((a) => a.pmid === m[1])).filter(Boolean).map((a) => ({ title: a.title, text: a.abstract || a.conclusion || '' })));
   const answer = checked(usableSummary(reply, known, dois));
