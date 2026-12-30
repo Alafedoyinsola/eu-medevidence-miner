@@ -130,11 +130,14 @@ export function nearMyths(claim, entries) {
     .map(({ e }) => ({ title: `Wikipedia: ${e.page}`, url: e.url, text: clip(e.text, 900) }));
 }
 
+/** A claim's own designations: "SHA-256", "AES-128", "IPv6", "GPT-4", also as its first word. */
+export const designations = (claim) => [...new Set(String(claim).match(/(?<![\p{L}\d-])(?=[\p{L}\d.\/-]*\d)(?=(?:[\p{L}\d.\/-]*\p{Lu}){2})\p{Lu}[\p{L}\d]*(?:[-\/.]?[\p{L}\d]+)*(?![\p{L}\d])/gu) ?? [])].slice(0, 2);
+
 /** Up to four on-topic Wikipedia passages: each article's opening and its sentences closest to the claim. */
 export async function wikipediaEvidence(claim, { query, lead = [], name = null, meaning = false } = {}) {
   const caps = (claim.match(/\b[A-Z][\p{L}\d'’-]+(?:\s+(?:of|the|de|van|von|da|and|&)?\s*[A-Z][\p{L}\d'’-]+)*/gu) ?? []).filter((n, i) => i > 0 || n.split(/\s+/).length > 1);
   // each named subject's own article first, then what a search for the whole claim finds
-  const subjects = query ? [...new Set([...namesIn(claim), ...caps.filter((n) => !TASK.test(`${n} `))])].slice(0, 3) : caps.slice(0, 2);
+  const subjects = query ? [...new Set([...namesIn(claim), ...caps.filter((n) => !TASK.test(`${n} `))])].slice(0, 3) : [...new Set([...designations(claim), ...caps])].slice(0, 3);
   const named = await Promise.all(subjects.map((n) => titleFor(n).catch(() => null)));
   // a question: the search on its key words leads, as its capitalised words may name something else
   const titles = query

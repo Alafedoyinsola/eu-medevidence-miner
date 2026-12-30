@@ -59,3 +59,10 @@ test('raised exponents are written out before the tags are removed', async () =>
   const { powers } = await import('../src/sources/powers.js');
   assert.equal(powers('declines 5.5 × 10<sup>14</sup> kcal, p = 2&nbsp;×&nbsp;10<sup>−5</sup>, 3 m<sup>2</sup>'), 'declines 5.5 × 10^14 kcal, p = 2&nbsp;×&nbsp;10^-5, 3 m<sup>2</sup>');
 });
+
+test('a designation such as SHA-256 is looked up also as the first word of a claim', async () => {
+  const { designations } = await import('../src/intents/llmverdict.js');
+  assert.deepEqual(designations('SHA-256 produces a 256-bit (32-byte / 64 hex character) digest.'), ['SHA-256']);
+  assert.deepEqual(designations('IPv6 addresses are 128 bits long'), ['IPv6']);
+  for (const c of ['In 2019 the USA won 3 medals', 'Water boils at 100 C', 'Canberra has 450,000 people']) assert.deepEqual(designations(c), []);
+});
