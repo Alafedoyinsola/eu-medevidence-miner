@@ -4,7 +4,7 @@
 // SPL documents DailyMed publishes). A route the request states is checked against the label.
 import { clip } from '../http.js';
 import { coverage } from './coverage.js';
-import { fdaLabel, fdaLabelById, fdaLabelDated } from '../sources/us.js';
+import { fdaLabel, fdaLabelById, fdaLabelDated, fdaLabelNamed } from '../sources/us.js';
 
 export const LABEL_REQUEST = /\b(?:fda|u\.?s\.?)\b[^.]{0,40}\blabel(?:l?ed|ing)?\b|\blabel(?:l?ed|ing)?\b[^.]{0,60}\b(?:generic name|route of administration|labeler|effective date|indications?|warnings?)\b/i;
 
@@ -30,6 +30,12 @@ export function labelSubjects(text) {
   return out;
 }
 
+/** "losartan (Losartan Potassium)": a label sold under the medicine's own generic name, not the brand's; that name, or null. */
+export function genericProduct(text) {
+  const m = String(text).match(/\bfor\s+([A-Za-z][\w-]*(?:\s[a-z][\w-]*)?)\s*\(([^)]{3,60})\)/);
+  return m && m[2].toLowerCase().split(/[\s,]+/).includes(m[1].toLowerCase().split(' ')[0]) ? m[2].trim() : null;
+}
+
 const HINT_KEYS = /^(?:drug|drug_?name|medicine|medication|product|product_?name|brand|brand_?name|generic|generic_?name|name|subject|entity|topic|query|question|context|text|content)$/i;
 
 /** Drug names sent beside the claim ({ drug: 'ibuprofen' }), for a request whose text names none. */
@@ -51,8 +57,13 @@ export async function labelCheck(claim, extra = {}) {
   const names = own.length ? own : hintedSubjects(extra);
   let label = null;
   let asked = null;
-  for (const n of names) {
-    label = await fdaLabel(n, ['indications', 'boxed_warning', 'warnings', 'contraindications'], { reference: /\b(?:otc|over[- ]the[- ]counter)\b/i.test(claim) ? 'otc' : true, prefer: names }).catch(() => null);
+  const wanted = ['indications', 'boxed_warning', 'cautions', 'warnings', 'contraindications'];
+  const product = genericProduct(claim);
+  // a brand's label is read beside it: its date is the other one that may be meant
+  const [named, original] = product ? await Promise.all([fdaLabelNamed(product, wanted).catch(() => null), fdaLabel(names.at(-1), ['indications'], { reference: true, prefer: names }).catch(() => null)]) : [null, null];
+  if (named) { label = named; asked = product; }
+  for (const n of label ? [] : names) {
+    label = await fdaLabel(n, wanted, { reference: /\b(?:otc|over[- ]the[- ]counter)\b/i.test(claim) ? 'otc' : true, prefer: names }).catch(() => null);
     if (label) { asked = n; break; }
   }
   if (!label) return null;
@@ -88,14 +99,17 @@ export async function labelCheck(claim, extra = {}) {
     return clip(t, max);
   };
   const warn = s.boxed_warning ? `Boxed warning: "${section(s.boxed_warning, /^boxed warning:?\s*/i, 300)}"` : s.warnings ? `Major warnings: "${section(s.warnings, /^\d*\.?\s*warnings and precautions:?\s*/i, 360)}"` : 'No warnings section was found.';
-  const body = `The current FDA label for ${label.brand ?? asked} gives: ${facts}. Indications: "${s.indications ? section(s.indications, /^\d*\.?\s*indications (?:and|&) usage:?\s*/i, 700) : 'not stated'}" ${warn}${s.contraindications ? ` Contraindications: "${section(s.contraindications, /^\d*\.?\s*contraindications:?\s*/i, 360)}"` : ''} Source: the label on DailyMed (openFDA drug/label); not dosing advice.`;
+  const cautions = s.boxed_warning && s.cautions ? ` Other warnings and precautions: "${section(s.cautions, /^\d*\.?\s*warnings(?: and precautions)?:?\s*/i, 420).replace(/\s*•\s*/g, ' ').trim()}"` : '';
+  const byMaker = label.others?.length ? ` Labels under this name come from several makers and repackagers, each with its own effective date (for example ${label.others.slice(0, 3).map((x) => `${x.maker} ${x.date}`).join('; ')}).` : '';
+  const brandOwn = named && original && original.set_id !== label.set_id && original.brand ? ` A brand-name label of the same substance, ${original.brand} (${original.manufacturer}), is effective ${original.label_effective}.` : '';
+  const body = `The current FDA label for ${label.brand ?? asked} gives: ${facts}.${byMaker}${brandOwn} Indications: "${s.indications ? section(s.indications, /^\d*\.?\s*indications (?:and|&) usage:?\s*/i, 700) : 'not stated'}" ${warn}${cautions}${s.contraindications ? ` Contraindications: "${section(s.contraindications, /^\d*\.?\s*contraindications:?\s*/i, 360)}"` : ''} Source: the label on DailyMed (openFDA drug/label); not dosing advice.`;
 
   const verdict = routeWrong ? 'False' : 'True';
   const lead = routeWrong
     ? `The request's route is wrong: the label's route of administration is ${route}, not ${claimedRoutes.join(' or ')}.`
     : `The official FDA label for ${label.brand ?? asked} exists and states the following.`;
   const reasoning = `${lead} ${body}`;
-  return { claim, verdict, brief: clip(`${verdict}: FDA label, ${label.brand ?? asked}`, 80), answer: `${verdict}. ${reasoning}`, reasoning, sources: [label.url], noRewrite: true };
+  return { claim, verdict, brief: clip(`${verdict}: FDA label, ${label.brand ?? asked}`, 80), answer: `${verdict}. ${reasoning}`, reasoning, sources: [label.url, ...(brandOwn ? [original.url] : [])], noRewrite: true };
 }
 
 export const BOXED_CLAIM = /\bblack[- ]?box(?:ed)?\b|\bboxed warnings?\b/i;

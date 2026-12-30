@@ -28,3 +28,15 @@ test('an open-label study the question means is read and marked as retracted', (
   assert.deepEqual(got.map((x) => x.pmid), ['1', '2', '3']);
   assert.match(got[0].role, /RETRACTED/);
 });
+
+test('a label sold under the generic name is the one read, not the brand', async () => {
+  const { genericProduct } = await import('../src/intents/labelcheck.js');
+  const { namedLabel } = await import('../src/sources/us.js');
+  assert.equal(genericProduct('the official US FDA product label for losartan (Losartan Potassium): verify its generic name'), 'Losartan Potassium');
+  assert.equal(genericProduct('the FDA label for omeprazole (Prilosec): verify its route'), null);
+  const l = (brand, maker, date, generic = 'LOSARTAN POTASSIUM') => ({ effective_time: date, openfda: { brand_name: [brand], generic_name: [generic], manufacturer_name: [maker] } });
+  const r = namedLabel([l('Losartan Potassium', 'Preferred Pharmaceuticals Inc.', '20261222'), l('Losartan potassium', 'Maker A', '20260301'), l('Losartan Potassium', 'Maker B', '20251001'), l('Losartan Potassium and Hydrochlorothiazide', 'Maker C', '20261201', 'LOSARTAN POTASSIUM AND HYDROCHLOROTHIAZIDE')], 'Losartan Potassium');
+  assert.equal(r.best.openfda.manufacturer_name[0], 'Maker A');
+  assert.deepEqual(r.others, [{ maker: 'Maker B', date: '2025-10-01' }]);
+  assert.equal(r.dates.length, 3);
+});

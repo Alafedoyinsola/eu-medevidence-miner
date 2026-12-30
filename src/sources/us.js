@@ -21,13 +21,14 @@ const FDA_SECTIONS = {
   contraindications: 'contraindications',
   warnings: ['boxed_warning', 'warnings_and_cautions', 'warnings'],
   boxed_warning: 'boxed_warning',
+  cautions: ['warnings_and_cautions', 'warnings'],
   posology: 'dosage_and_administration',
   interactions: 'drug_interactions',
   pregnancy: 'pregnancy',
   adverse_reactions: 'adverse_reactions',
 };
 
-const REPACKAGER = /repack|advanced rx|a-s medication|proficient rx|bryant ranch|nucare|quality care|direct[_ ]?rx|pd-rx|henry schein|preferred pharmaceuticals|lake erie|northwind|asclemed|medsource|aphena|rebel distributors|stat rx|unit dose services|denton pharma|golden state medical|medvantx|safecor|major pharmaceuticals|cardinal health/i;
+const REPACKAGER = /repack|advanced rx|a-s medication|proficient rx|bryant ranch|nucare|quality care|direct[_ ]?rx|pd-rx|henry schein|preferred pharmaceuticals|lake erie|northwind|asclemed|medsource|aphena|rebel distributors|stat rx|unit dose services|denton pharma|golden state medical|medvantx|safecor|major pharmaceuticals|cardinal health|unit dose solutions|qpharma|medical park pharmacy|american health packaging|sportpharm|avkare|avpak|mckesson/i;
 
 const first = (v) => (Array.isArray(v) ? v[0] : v) ?? null;
 const ymd = (s) => (s && /^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6)}` : s ?? null);
@@ -132,6 +133,27 @@ export async function fdaLabel(name, wanted, { reference = false, prefer = [], r
     return null;
   });
   return raw ? shape(raw, wanted) : null;
+}
+
+/** Of labels sold under one name, the maker's own before a repackager's, then the newest; and how many there are. */
+export function namedLabel(labels, name) {
+  const plain = (x) => String(x ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const same = labels.filter((l) => (l.openfda?.brand_name ?? []).some((b) => plain(b) === plain(name)) && !/,| and /i.test(first(l.openfda?.generic_name) ?? ''))
+    .sort((a, b) => String(b.effective_time).localeCompare(String(a.effective_time)));
+  const own = same.filter((l) => !REPACKAGER.test(first(l.openfda?.manufacturer_name) ?? ''));
+  const list = own.length ? own : same;
+  const others = list.slice(1).map((l) => ({ maker: first(l.openfda?.manufacturer_name), date: ymd(l.effective_time) }))
+    .filter((x, i, all) => x.maker !== first(list[0].openfda?.manufacturer_name) && all.findIndex((y) => y.maker === x.maker) === i);
+  return list.length ? { best: list[0], others, dates: same.map((l) => ymd(l.effective_time)) } : null;
+}
+
+/** The label sold under exactly this product name ("Losartan Potassium"), with the other makers' dates; null when none is. */
+export async function fdaLabelNamed(name, wanted) {
+  const got = await cached(`fdanamed|${name.toLowerCase()}`, 12 * 3600_000, async () => {
+    const res = await getJson('openFDA', `https://api.fda.gov/drug/label.json?search=openfda.brand_name:${encodeURIComponent(`"${name}"`)}&sort=effective_time:desc&limit=100`, { allow404: true });
+    return namedLabel(res?.results ?? [], name);
+  });
+  return got ? { ...shape({ ...got.best, _matched_on: 'openfda.brand_name (exact)' }, wanted), others: got.others, dates: got.dates } : null;
 }
 
 /** One label by its DailyMed set id, or null. */
