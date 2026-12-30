@@ -98,6 +98,7 @@ export async function labelCheck(claim, extra = {}) {
     if (sub > 80) t = t.slice(0, sub).trim();
     return clip(t, max);
   };
+  if (s.warnings) s.warnings = s.warnings.replace(/^\s*N\/A\s*•?\s*/i, '');
   const warn = s.boxed_warning ? `Boxed warning: "${section(s.boxed_warning, /^boxed warning:?\s*/i, 300)}"` : s.warnings ? `Major warnings: "${section(s.warnings, /^\d*\.?\s*warnings and precautions:?\s*/i, 360)}"` : 'No warnings section was found.';
   const cautions = s.boxed_warning && s.cautions ? ` Other warnings and precautions: "${section(s.cautions, /^\d*\.?\s*warnings(?: and precautions)?:?\s*/i, 420).replace(/\s*•\s*/g, ' ').trim()}"` : '';
   const byMaker = label.others?.length ? ` Labels under this name come from several makers and repackagers, each with its own effective date (for example ${label.others.slice(0, 3).map((x) => `${x.maker} ${x.date}`).join('; ')}).` : '';

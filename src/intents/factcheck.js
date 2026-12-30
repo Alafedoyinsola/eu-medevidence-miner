@@ -7,6 +7,7 @@
 //  - claims about a protein's UniProt record (uniprotcheck.js);
 //  - claims comparing dated earthquakes, on the USGS catalogue (quakecheck.js);
 //  - claims that a national figure rose, fell or had a stated value, on World Bank data (statcheck.js);
+//  - claims on a figure in a US-listed company's accounts, read from its SEC filing (companycheck.js);
 //  - any other claim, judged on Wikipedia's misconception lists and articles (general.js);
 //  - a claim none of these settles, read by a language model over the fetched evidence, when one is
 //    configured (llmverdict.js).
@@ -22,6 +23,7 @@ import { QUAKE_CLAIM, quakeCheck } from './quakecheck.js';
 import { RECALL_REQUEST, recallCheck } from './recallcheck.js';
 import { describeRanking, fifaQuestion, fifaRankings } from './fifaranking.js';
 import { statCheck } from './statcheck.js';
+import { companyCheck } from './companycheck.js';
 import { generalCheck } from './general.js';
 import { citationCheck } from './citation.js';
 import { holderCheck } from './holdercheck.js';
@@ -117,6 +119,9 @@ async function rulesCheck(input) {
     const e = await quakeCheck(claim).catch(() => null);
     if (e) return e;
   }
+  // a figure in a US-listed company's accounts: read from its own filing
+  const firm = await companyCheck(claim).catch((e) => { console.error(`company filing not read: ${e.message}`); return null; });
+  if (firm) return firm;
   // a national figure that rose or fell between two years: compared on the World Bank's series
   const stat = await statCheck(claim).catch(() => null);
   if (stat) return stat;
