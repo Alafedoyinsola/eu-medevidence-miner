@@ -7,7 +7,9 @@ import { mostCited } from '../sources/europepmc.js';
 import { articlesFor } from '../sources/pubmed.js';
 import { healthQuestion } from './literature.js';
 
-const SEEN = /\b(?:observational|cohorts?|epidemiolog\w+|non-?randomi[sz]ed|real[- ]world)\b/i;
+const OPEN = /\bopen[- ]label (?:study|trial)\b/i;
+const PREVENT = /\b(?:post-?\s?exposure|pre-?\s?exposure|prophyla\w+)\b/i;
+const SEEN = /\b(?:open[- ]label (?:study|trial)|observational|cohorts?|epidemiolog\w+|non-?randomi[sz]ed|real[- ]world)\b/i;
 const TRIED = /\b(?:randomi[sz]ed|randomi[sz]ation|RCTs?|(?:clinical|controlled) trials?|trials?)\b/i;
 const VERSUS = /\b(?:agree\w*|disagree\w*|differ\w*|conflict\w*|consisten\w+|inconsisten\w+|discrepan\w+|discordan\w+|concordan\w+|contradict\w*|reconcil\w+|compar\w+|match\w*|align\w*|diverge\w*|versus|vs)\b/i;
 /** Does the question ask whether observational and randomised evidence agree? */
@@ -44,10 +46,12 @@ export function choose(found, outcome) {
   const order = (list) => list.filter((p) => !DESIGN_ONLY.test(p.title))
     .map((p) => ({ ...p, v: Math.log10(1 + p.cites) + (named(p) ? 1 : 0) })).sort((a, b) => b.v - a.v);
   const used = new Set();
+  // the kinds of study the question itself points to come before the most cited
   const take = (list, n, role) => { const out = []; for (const p of order(list)) if (out.length < n && !used.has(p.pmid)) { used.add(p.pmid); out.push({ ...p, role }); } return out; };
   const about = /\b(?:observational|discrepan\w+|discordan\w+|reconcil\w+|randomi[sz]ed experiments?)\b/i;
   const both = take(found.both.filter((p) => about.test(p.title)), 2, 'comparison of the two designs');
-  return [...take(found.trial, 3, 'randomised trial'), ...take(found.cohort, 3, 'observational study'), ...both];
+  const early = take((found.open ?? []).filter((p) => /open[- ]label/i.test(p.title)), 1, 'open-label non-randomised study').map((p) => (/^RETRACTED/i.test(p.title) ? { ...p, role: 'open-label non-randomised study, since RETRACTED' } : p));
+  return [...early, ...take((found.prevent ?? []), 1, 'randomised trial'), ...take(found.trial, 3, 'randomised trial'), ...take(found.cohort, 3, 'observational study'), ...both];
 }
 
 const PLAN = 'Turn a question that compares observational and randomised evidence into search terms. Reply with JSON only: {"exposure": [...], "outcome": [...]}. "exposure": 3 to 7 short lower-case phrases that titles of the main papers use for the treatment or exposure asked about, both American and British spelling, with its usual broader names (for estrogen plus progestin also "hormone therapy", "hormone replacement therapy"). "outcome": 2 to 6 such phrases for the outcome asked about, with its usual synonyms.';
@@ -99,14 +103,20 @@ export async function designsAnswer(question) {
   const plan = planOf(await chat([{ role: 'system', content: PLAN }, { role: 'user', content: question }], { timeoutMs: 8000, maxTokens: 700, light: true }));
   if (!plan) return null;
   const q = searches(plan);
-  const [trial, cohort, both] = await Promise.all([q.trial, q.cohort, q.both].map((x) => mostCited(x)));
-  const picked = choose({ trial, cohort, both }, plan.outcome);
+  const title = any('TITLE', plan.exposure), on = any('TITLE_ABS', plan.outcome);
+  const [trial, cohort, both, open, prevent] = await Promise.all([q.trial, q.cohort, q.both,
+    // a retracted study is read too when the question means it, and named as retracted
+    OPEN.test(question) ? `${title} AND ${on} AND TITLE_ABS:"open-label" AND SRC:MED NOT PUB_TYPE:"Randomized Controlled Trial"` : null,
+    PREVENT.test(question) ? `${title} AND ${on} AND (TITLE:"prophylaxis" OR TITLE:"postexposure" OR TITLE:"post-exposure" OR TITLE:"prevention") AND PUB_TYPE:"Randomized Controlled Trial" AND SRC:MED NOT PUB_TYPE:"Retracted Publication"` : null].map((x) => (x ? mostCited(x) : [])));
+  const picked = choose({ trial, cohort, both, open, prevent }, plan.outcome);
   if (!picked.some((p) => p.role === 'randomised trial') || !picked.some((p) => p.role !== 'randomised trial')) return null;
   const records = await articlesFor(picked.map((p) => `${p.pmid}[uid]`).join(' OR '), picked.length);
   const papers = picked.map((p) => ({ ...p, ...records.find((r) => r.pmid === p.pmid) })).map((p) => ({ ...p, doi: p.doi ?? p.epmcDoi })).filter((p) => p.abstract?.length > 150);
   if (papers.length < 2) return null;
   const docs = papers.map((p) => `PMID ${p.pmid} (${p.year}, ${p.role}, ${p.journal}): ${p.title}\n${reading(p, plan.outcome)}`).join('\n\n');
-  const messages = [{ role: 'system', content: WRITE }, { role: 'user', content: `Question: ${question}\n\n${docs}` }];
+  const gone = papers.filter((p) => /RETRACTED/.test(p.role));
+  const note = gone.length ? `\n(PMID ${gone.map((p) => p.pmid).join(', ')} has been RETRACTED: say so in the sentence that reports it, and do not count it as evidence.)` : '';
+  const messages = [{ role: 'system', content: WRITE }, { role: 'user', content: `Question: ${question}${note}\n\n${docs}` }];
   let reply = await chat(messages, { timeoutMs: 15000, maxTokens: 1900 });
   let answer = checkedAnswer(reply, papers);
   const watched = papers.filter((p) => p.role === 'observational study').map((p) => p.pmid);

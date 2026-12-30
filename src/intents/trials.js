@@ -6,6 +6,7 @@ import { ctisTrials } from '../sources/ctis.js';
 import { isrctnTrials } from '../sources/isrctn.js';
 import { ctgovTrials, worldTrials } from '../sources/ctgovsearch.js';
 import { NCT_QUESTION, nctAnswer } from './nctlookup.js';
+import { trialsTestingAnswer } from './ctgovask.js';
 import { ISRCTN_QUESTION, isrctnAnswer } from './isrctnlookup.js';
 import { outcomeAnswer } from './outcome.js';
 import { designsAnswer } from './designs.js';
@@ -62,6 +63,9 @@ async function runResearch(input) {
     const i = await isrctnAnswer(question).catch((err) => { console.error(`ISRCTN lookup failed: ${err.message}`); return null; });
     if (i) return i;
   }
+  // which trials test a treatment in a condition: counted and listed from ClinicalTrials.gov
+  const testing = await trialsTestingAnswer(question).catch((err) => { console.error(`trials lookup failed: ${err.message}`); return null; });
+  if (testing) return testing;
   // "that release" with nothing attached or named: said plainly, not searched for
   const missing = missingAnswer(question);
   if (missing) return missing;

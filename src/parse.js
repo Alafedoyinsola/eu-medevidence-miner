@@ -74,7 +74,7 @@ export function findStatus(text) {
 
 const FILLER = new RegExp(
   '\\b(' + [
-    'find', 'list', 'show', 'search', 'search for', 'get', 'give me', 'which', 'what', 'are there', 'is there', 'any',
+    'look up', 'clinical\\s?trials\\.gov', 'testing', 'find', 'list', 'show', 'search', 'search for', 'get', 'give me', 'which', 'what', 'are there', 'is there', 'any',
     'registered', 'clinical', 'trials?', 'studies', 'study', 'interventional', 'randomi[sz]ed', 'controlled',
     'compare', 'comparing', 'their', 'study status', 'status', 'inclusion criteria', 'criteria', 'planned outcomes?',
     'outcomes?', 'endpoints?', 'currently', 'actively', 'now', 'recruiting', 'not yet recruiting', 'ongoing', 'active', 'completed', 'ended',
