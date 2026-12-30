@@ -139,7 +139,8 @@ export async function fdaLabel(name, wanted, { reference = false, prefer = [], r
 export function namedLabel(labels, name) {
   const plain = (x) => String(x ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
   const same = labels.filter((l) => (l.openfda?.brand_name ?? []).some((b) => plain(b) === plain(name)) && !/,| and /i.test(first(l.openfda?.generic_name) ?? ''))
-    .sort((a, b) => String(b.effective_time).localeCompare(String(a.effective_time)));
+    // the one that states the whole generic name ("LOSARTAN POTASSIUM", not "LOSARTAN") first, then the newest
+    .sort((a, b) => (plain(first(b.openfda?.generic_name)) === plain(name)) - (plain(first(a.openfda?.generic_name)) === plain(name)) || String(b.effective_time).localeCompare(String(a.effective_time)));
   const own = same.filter((l) => !REPACKAGER.test(first(l.openfda?.manufacturer_name) ?? ''));
   const list = own.length ? own : same;
   const others = list.slice(1).map((l) => ({ maker: first(l.openfda?.manufacturer_name), date: ymd(l.effective_time) }))
