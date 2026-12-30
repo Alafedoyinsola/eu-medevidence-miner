@@ -49,3 +49,16 @@ test('tight control is searched as intensive control, in the age asked about', a
   assert.ok(oldAge(q)); assert.ok(oldAge('statins in people aged 80 and older')); assert.ok(!oldAge('a fall of over 70% in cases')); assert.ok(!oldAge('statins in adults'));
   assert.ok(citedQueries(w, 2026, true).some((x) => /TITLE:elderly/.test(x))); assert.ok(!citedQueries(w, 2026).some((x) => /elderly/.test(x)));
 });
+
+test('a class of drugs is searched by its members, with one trial of each named first', async () => {
+  const { classQuery, drugsIn, members, oneEach } = await import('../src/intents/drugclass.js');
+  const drugs = members(trialsAsked("Find registered clinical studies evaluating amyloid antibodies for Alzheimer's disease.").treatment);
+  assert.ok(drugs.length >= 10); assert.match(classQuery('amyloid antibodies', drugs), /^"amyloid antibodies" OR lecanemab OR BAN2401 OR/);
+  assert.equal(members('lecanemab'), null); assert.equal(members('the PD-1 inhibitor nivolumab'), null); assert.equal(members('CAR-T'), null); assert.equal(members('statins')[0][0], 'atorvastatin');
+  const t = (id, title, given) => ({ id, title, given, status: 'completed', phase: 'phase 3', type: 'interventional', n: 10, sponsor: 'S', results: false });
+  const list = [t('1', 'Lymphatic surgery', ['Surgery', 'Lecanemab']), t('2', 'Early AD', ['Lecanemab', 'Placebo']), t('3', 'BAN2401 dose study', ['Placebo']), t('4', 'Donanemab', ['Donanemab'])];
+  assert.deepEqual(oneEach(list, drugs).map((x) => x.id), ['2', '4', '3', '1']);
+  assert.deepEqual(drugsIn(list[2], drugs), ['lecanemab']);
+  const { text } = sayTrials({ treatment: 'amyloid antibodies', condition: "Alzheimer's disease", phases: [], status: null, drugs, words: 1 }, { total: 4, trials: list });
+  assert.match(text, /By drug, .*: 3 lecanemab, 1 donanemab\. Searching the words "amyloid antibodies" alone finds 1,/);
+});

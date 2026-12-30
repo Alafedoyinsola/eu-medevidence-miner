@@ -1,5 +1,6 @@
 // "Look up ClinicalTrials.gov trials testing CAR-T therapies in multiple myeloma": the treatment and the
 // condition are read apart and searched in their own fields, so the count is of trials that test the one in the other.
+import { classQuery, drugsIn, members, oneEach } from './drugclass.js';
 import { cached, clip, getJson } from '../http.js';
 import { findCountries, findPhases, findStatus } from '../parse.js';
 
@@ -22,8 +23,8 @@ const said = (s) => String(s ?? 'unknown').toLowerCase().replace(/_/g, ' ');
 const phaseOf = (ps) => { const n = (ps ?? []).map((p) => p.replace(/^PHASE/, '')).filter((p) => p !== 'NA'); return n[0] === 'EARLY_PHASE1' ? 'early phase 1' : n.length ? `phase ${n.join('/')}` : 'no phase stated'; };
 const tally = (list) => { const m = new Map(); for (const x of list) m.set(x, (m.get(x) ?? 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); };
 
-async function search({ treatment, condition, phases, status }) {
-  const p = new URLSearchParams({ 'query.cond': condition, 'query.intr': treatment, countTotal: 'true', pageSize: '1000', fields: 'NCTId,BriefTitle,OverallStatus,Phase,LeadSponsorName,EnrollmentCount,InterventionName,StudyType,LastUpdatePostDate,HasResults' });
+async function search({ treatment, condition, phases, status, drugs = null }) {
+  const p = new URLSearchParams({ 'query.cond': condition, 'query.intr': drugs ? classQuery(treatment, drugs) : treatment, countTotal: 'true', pageSize: '1000', fields: 'NCTId,BriefTitle,OverallStatus,Phase,LeadSponsorName,EnrollmentCount,InterventionName,StudyType,LastUpdatePostDate,HasResults' });
   if (phases.length) p.set('filter.advanced', phases.map((x) => `AREA[Phase]PHASE${x}`).join(' OR '));
   if (status === 'recruiting') p.set('filter.overallStatus', 'RECRUITING');
   return cached(`cta|${p}`, 60 * 60_000, async () => {
@@ -47,22 +48,25 @@ export function pick(trials, condition, max = 8) {
 
 export function sayTrials(asked, { total, trials }, today = new Date().toISOString().slice(0, 10)) {
   const limits = [asked.phases.length ? `phase ${asked.phases.join('/')}` : null, asked.status === 'recruiting' ? 'recruiting' : null].filter(Boolean).join(', ');
-  const what = `testing "${asked.treatment}" in "${asked.condition}"${limits ? ` (${limits})` : ''}`;
+  const what = `testing ${asked.drugs ? `${asked.treatment} (searched by class and by drug: ${asked.drugs.map((d) => d[0]).join(', ')})` : `"${asked.treatment}"`} in "${asked.condition}"${limits ? ` (${limits})` : ''}`;
   if (!total) return { text: `ClinicalTrials.gov lists no trial ${what} as of ${today}, searching the intervention and condition fields with the registry's own synonyms.`, top: [] };
-  const top = pick(trials, asked.condition);
+  const top = asked.drugs ? oneEach(pick(trials, asked.condition, trials.length), asked.drugs).slice(0, 8) : pick(trials, asked.condition);
   const list = (xs) => tally(xs).map(([k, n]) => `${n} ${k}`).join(', ');
   const line = (t) => `${t.id} "${clip(t.title, 120)}" (${[t.phase, t.status, t.n != null ? `${t.n} participants` : null, t.given.length ? `tests ${clip(t.given.slice(0, 3).join(', '), 90)}` : null, t.sponsor, t.results ? 'results posted' : null].filter(Boolean).join('; ')})`;
   const partial = trials.length < total ? ` (counted over the first ${trials.length})` : '';
-  return { top, text: `ClinicalTrials.gov lists ${total} ${total === 1 ? 'study' : 'studies'} ${what} as of ${today}.\n\nBy status${partial}: ${list(trials.map((t) => t.status))}.\nBy phase${partial}: ${list(trials.map((t) => t.phase))}.\n\n${total > top.length ? 'Leading studies (latest phase, open or with results, largest first)' : 'The studies'}:\n${top.map((t, i) => `${i + 1}. ${line(t)}`).join('\n')}\n\nHow found: the treatment was searched in the registry's intervention field and the disease in its condition field, with the registry's own synonyms, so a few of the ${total} may treat several diseases, follow up earlier patients or only monitor the treatment. Limits: these are sponsor-entered registry records, not results; "unknown" means the sponsor has not updated a study in time; trials registered only elsewhere are not counted.` };
+  return { top, text: `ClinicalTrials.gov lists ${total} ${total === 1 ? 'study' : 'studies'} ${what} as of ${today}.\n\nBy status${partial}: ${list(trials.map((t) => t.status))}.\nBy phase${partial}: ${list(trials.map((t) => t.phase))}.${asked.drugs ? `\nBy drug${partial}, a trial of two counting for both: ${list(trials.flatMap((t) => drugsIn(t, asked.drugs)))}.${asked.words != null ? ` Searching the words "${asked.treatment}" alone finds ${asked.words}, because most records name only the drug.` : ''}` : ''}\n\n${total > top.length ? 'Leading studies (' + (asked.drugs ? 'one for each drug first; ' : '') + 'latest phase, open or with results, largest first)' : 'The studies'}:\n${top.map((t, i) => `${i + 1}. ${line(t)}`).join('\n')}\n\nHow found: the treatment was searched in the registry's intervention field and the disease in its condition field, with the registry's own synonyms, so a few of the ${total} may treat several diseases, follow up earlier patients or only monitor the treatment. Limits: these are sponsor-entered registry records, not results; "unknown" means the sponsor has not updated a study in time; trials registered only elsewhere are not counted.` };
 }
 
 /** The answer to such a request, or null when it is not one. */
 export async function trialsTestingAnswer(question) {
   const asked = trialsAsked(question);
   if (!asked) return null;
-  const found = await search(asked);
+  asked.drugs = members(asked.treatment);
+  // (the count by the class's own words is a cross-check: it is left out when it cannot be read)
+  const [found, alone] = await Promise.all([search(asked), asked.drugs ? search({ ...asked, drugs: null }).catch(() => null) : null]);
+  if (alone) asked.words = alone.total;
   const { text, top } = sayTrials(asked, found);
-  const u = new URLSearchParams({ cond: asked.condition, intr: asked.treatment });
+  const u = new URLSearchParams({ cond: asked.condition, intr: asked.drugs ? classQuery(asked.treatment, asked.drugs) : asked.treatment });
   const sources = [`https://clinicaltrials.gov/search?${u}`, ...top.map((t) => `https://clinicaltrials.gov/study/${t.id}`)];
   return { answer: text, brief: clip(`${found.total} CT.gov trials: ${asked.treatment} in ${asked.condition}`, 80), source_count: sources.length, sources, parsed: asked, as_of: new Date().toISOString().slice(0, 10), ctis: null, isrctn: null, ctgov: { count: found.total, studies: top } };
 }
