@@ -52,3 +52,23 @@ test('the same model at a third provider takes over from the main one, and small
     assert.equal(await chat([{ role: 'user', content: 'x' }]), 'second-z');
   } finally { globalThis.fetch = real; delete process.env.LLM3_API_KEY; }
 });
+
+test('a request too big for what is left of the minute goes to the next model without being refused first', async () => {
+  const { chat, waitFor } = await import('../src/sources/llm.js');
+  const env = { ...process.env }; const real = globalThis.fetch;
+  Object.assign(process.env, { LLM_API_KEY: 'k', LLM_MODEL: 'tpm/main', LLM_BASE_URL: 'https://api.groq.com/openai/v1', LLM_FALLBACK_MODEL: 'tpm/small' });
+  for (const k of ['LLM2_API_KEY', 'LLM3_API_KEY']) delete process.env[k];
+  const asked = []; let more = {};
+  globalThis.fetch = async (_, o) => { asked.push(JSON.parse(o.body).model); return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { headers: { 'x-ratelimit-limit-tokens': '8000', 'x-ratelimit-remaining-tokens': '3000', ...more } }); };
+  try {
+    await chat([{ role: 'user', content: 'x' }], { maxTokens: 1600 });
+    await chat([{ role: 'user', content: 'x'.repeat(12000) }], { maxTokens: 1600 }); // 4,600 needed: 12 s away
+    await chat([{ role: 'user', content: 'x' }], { maxTokens: 1000 });
+    assert.deepEqual(asked, ['tpm/main', 'tpm/small', 'tpm/main']);
+    assert.equal(waitFor('tpm/main', 8000, Date.now() + 60_000), 0); assert.equal(waitFor('tpm/main', 9000), Infinity); assert.equal(waitFor('unknown', 9000), 0);
+    more = { 'x-ratelimit-remaining-requests': '0', 'x-ratelimit-reset-requests': '14m24s' };
+    await chat([{ role: 'user', content: 'x' }], { maxTokens: 1000 });
+    await chat([{ role: 'user', content: 'x' }], { maxTokens: 1000 });
+    assert.deepEqual(asked.slice(3), ['tpm/main', 'tpm/small']);
+  } finally { globalThis.fetch = real; for (const k of ['LLM_API_KEY', 'LLM_MODEL', 'LLM_BASE_URL', 'LLM_FALLBACK_MODEL', 'LLM2_API_KEY', 'LLM3_API_KEY']) { if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k]; } }
+});
