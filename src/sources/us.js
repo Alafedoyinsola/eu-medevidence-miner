@@ -28,7 +28,7 @@ const FDA_SECTIONS = {
   adverse_reactions: 'adverse_reactions',
 };
 
-const REPACKAGER = /repack|advanced rx|a-s medication|proficient rx|bryant ranch|nucare|quality care|direct[_ ]?rx|pd-rx|henry schein|preferred pharmaceuticals|lake erie|northwind|asclemed|medsource|aphena|rebel distributors|stat rx|unit dose services|denton pharma|golden state medical|medvantx|safecor|major pharmaceuticals|cardinal health|unit dose solutions|qpharma|medical park pharmacy|american health packaging|sportpharm|avkare|avpak|mckesson/i;
+const REPACKAGER = /repack|advanced rx|a-s medication|proficient rx|bryant ranch|nucare|quality care|direct[_ ]?rx|pd-rx|henry schein|preferred pharmaceuticals|lake erie|northwind|asclemed|medsource|aphena|rebel distributors|stat rx|unit dose services|denton pharma|golden state medical|medvantx|safecor|major pharmaceuticals|cardinal health|unit dose solutions|qpharma|medical park pharmacy|american health packaging|sportpharm|redpharm|avkare|avpak|mckesson/i;
 
 const first = (v) => (Array.isArray(v) ? v[0] : v) ?? null;
 const ymd = (s) => (s && /^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6)}` : s ?? null);
@@ -132,7 +132,12 @@ export async function fdaLabel(name, wanted, { reference = false, prefer = [], r
     }
     return null;
   });
-  return raw ? shape(raw, wanted) : null;
+  if (!raw) return null;
+  const out = shape(raw, wanted);
+  // one label can carry several product names (Lantus, Lantus SoloStar): the one asked for is the one to say
+  const own = [name, ...prefer].map((n) => (raw.openfda?.brand_name ?? []).find((b) => b.toLowerCase() === String(n).toLowerCase()) ?? null).find(Boolean)
+    ?? prefer.map((n) => String(n)).find((n) => n && String(out.brand ?? '').toLowerCase().startsWith(`${n.toLowerCase()} `));
+  return own ? { ...out, brand: own } : out;
 }
 
 /** Of labels sold under one name, the maker's own before a repackager's, then the newest; and how many there are. */
