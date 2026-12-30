@@ -1,5 +1,6 @@
 // PubMed (NCBI E-utilities): find systematic reviews / meta-analyses (or, failing that, randomised
 // trials) on a topic and read each one's conclusion.
+import { powers } from './powers.js';
 import { XMLParser } from 'fast-xml-parser';
 import { cached, getJson, getText } from '../http.js';
 
@@ -42,7 +43,7 @@ async function fetchArticles(ids) {
   if (!ids.length) return [];
   const body = await getText('PubMed', `${EU}/efetch.fcgi?db=pubmed&retmode=xml&${TOOL}&id=${ids.join(',')}`);
   // inline markup (AS01<sub>E</sub>, <i>P. falciparum</i>) kept in place as plain text
-  const doc = xml.parse(body.replace(/<\/?(?:sub|sup|i|b|u|em|strong|inf|scp)>/g, ''));
+  const doc = xml.parse(powers(body).replace(/<\/?(?:sub|sup|i|b|u|em|strong|inf|scp)>/g, ''));
   return (doc?.PubmedArticleSet?.PubmedArticle ?? []).map((a) => {
     const cit = a.MedlineCitation ?? {};
     const art = cit.Article ?? {};

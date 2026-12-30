@@ -54,3 +54,8 @@ test('reads the medicine from FDA claims', () => {
   assert.equal(fdaSubject("The FDA approved Leqembi for Alzheimer's disease"), 'Leqembi');
   assert.equal(fdaSubject('The FDA has not approved ivermectin for COVID-19'), 'ivermectin');
 });
+
+test('raised exponents are written out before the tags are removed', async () => {
+  const { powers } = await import('../src/sources/powers.js');
+  assert.equal(powers('declines 5.5 × 10<sup>14</sup> kcal, p = 2&nbsp;×&nbsp;10<sup>−5</sup>, 3 m<sup>2</sup>'), 'declines 5.5 × 10^14 kcal, p = 2&nbsp;×&nbsp;10^-5, 3 m<sup>2</sup>');
+});

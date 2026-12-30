@@ -1,5 +1,6 @@
 // English Wikipedia (MediaWiki Action API): search, plain article text, and the lists of common
 // misconceptions, each entry of which opens with the correct statement of a popular myth.
+import { powers } from './powers.js';
 import { cached, getJson } from '../http.js';
 
 const API = 'https://en.wikipedia.org/w/api.php';
@@ -51,7 +52,7 @@ export async function articleText(title) {
   });
 }
 
-const plain = (html) => html.replace(/<(style|script|sup)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')
+const plain = (html) => powers(html).replace(/<(style|script|sup)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')
   .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 
 /** The data tables in an article's HTML, each a list of rows, cells joined by " | ". */
