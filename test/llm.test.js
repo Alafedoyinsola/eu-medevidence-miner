@@ -164,3 +164,11 @@ test('a completion date still ahead is marked as an estimate', async () => {
   assert.equal(dated('2024-01-05', '2026-12-28'), '2024-01-05');
   assert.equal(dated(null), 'not stated');
 });
+
+test('a misconception worded otherwise is offered as evidence, and chance finds are told apart', async () => {
+  const { nearMyths, shared } = await import('../src/intents/llmverdict.js');
+  const list = [{ text: 'Ostriches do not stick their heads in the sand to hide from enemies or to sleep. This misconception is old.', page: 'List', url: 'u' }, { text: 'Goldfish do not have a memory span of only three seconds. They can be trained.', page: 'List', url: 'u' }];
+  const got = nearMyths('ostriches bury their heads in the sand when frightened', list);
+  assert.equal(got.length, 1); assert.match(got[0].text, /Ostriches/);
+  assert.ok(shared('ostriches bury their heads in the sand when frightened', 'Muffin the Mule is a British puppet show') < 0.34);
+});

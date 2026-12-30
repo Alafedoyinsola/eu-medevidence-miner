@@ -5,7 +5,7 @@
 import { cached, clip } from '../http.js';
 import { chat, llmModel } from '../sources/llm.js';
 import { whoFigures } from '../sources/who.js';
-import { articleTables, articleText, search, titleFor } from '../sources/wikipedia.js';
+import { articleTables, articleText, misconceptions, search, titleFor } from '../sources/wikipedia.js';
 
 /** Grouped citations one by one: "[1, 2, 6]" and "[2-4]" become "[1][2][6]" and "[2][3][4]". */
 export const splitCites = (text) => String(text).replace(/\[(\d{1,2}(?:\s*[,;\u2013-]\s*\d{1,2})+)\]/g, (_, g) => g.split(/\s*[,;]\s*/).flatMap((x) => {
@@ -118,6 +118,18 @@ export function compared(claim) {
   return m ? [m[1], m[2]].map((x) => x.trim().replace(/^(?:an?|the)\s+/i, '').replace(PART, '').replace(/^./, (c) => c.toUpperCase())) : [];
 }
 
+const stemOf = (w) => w.replace(/(?:ies|ing|ed|es|s)$/, '').slice(0, 7);
+/** How much of a claim's wording a text shares, from 0 to 1. */
+export function shared(claim, text) {
+  const ws = [...new Set(words(claim).map(stemOf))].filter((w) => w.length > 2), hay = new Set(words(text).map(stemOf));
+  return ws.length ? ws.filter((w) => hay.has(w)).length / ws.length : 0;
+}
+/** Entries of Wikipedia's misconception lists that may be about the claim, worded otherwise ("stick their heads in the sand"). */
+export function nearMyths(claim, entries) {
+  return entries.map((e) => ({ e, v: shared(claim, sentences(e.text).slice(0, 2).join(' ')) })).filter((x) => x.v >= 0.5).sort((a, b) => b.v - a.v).slice(0, 2)
+    .map(({ e }) => ({ title: `Wikipedia: ${e.page}`, url: e.url, text: clip(e.text, 900) }));
+}
+
 /** Up to four on-topic Wikipedia passages: each article's opening and its sentences closest to the claim. */
 export async function wikipediaEvidence(claim, { query, lead = [], name = null, meaning = false } = {}) {
   const caps = (claim.match(/\b[A-Z][\p{L}\d'’-]+(?:\s+(?:of|the|de|van|von|da|and|&)?\s*[A-Z][\p{L}\d'’-]+)*/gu) ?? []).filter((n, i) => i > 0 || n.split(/\s+/).length > 1);
@@ -133,7 +145,7 @@ export async function wikipediaEvidence(claim, { query, lead = [], name = null, 
       const both = named.filter((t, k) => t && (k < Math.min(full, 2) || found.includes(t)));
       return [...new Set([...both, ...found, ...named.filter(Boolean)])].slice(0, 4);
     })()
-    : [...new Set([...named.filter(Boolean), ...(await search(claim, 3))])].slice(0, 4);
+    : [...new Set([...named.filter(Boolean), ...(await search(claim, 3)), ...(caps.length ? [] : await search(words(claim).join(' '), 3).catch(() => []))])].slice(0, 5);
   if (lead.length) {
     const own = (await Promise.all(lead.map((t) => titleFor(t).catch(() => null)))).filter(Boolean);
     titles.splice(0, titles.length, ...[...new Set([...own, ...titles])].slice(0, 6));
@@ -268,8 +280,9 @@ export function settle(first, second) {
  */
 export async function llmVerdict(claim, prior) {
   return cached(`llm|${claim}`, 6 * 3600_000, async () => {
-    const [figures, wiki] = await Promise.all([whoFigures(claim).catch(() => []), wikipediaEvidence(claim).catch(() => [])]);
-    const ev = [...figures, ...wiki];
+    const [figures, wiki, myths] = await Promise.all([whoFigures(claim).catch(() => []), wikipediaEvidence(claim).catch(() => []), misconceptions().then((l) => nearMyths(claim, l)).catch(() => [])]);
+    // an article that shares hardly a word with the claim was found by chance
+    const ev = [...figures, ...myths, ...wiki.filter((e) => shared(claim, `${e.title} ${e.text}`) >= 0.34).slice(0, 4)];
     // what the register / review checks found is evidence too ("no EMA record for X" is a finding)
     if (prior?.reasoning && !/could not be read/i.test(prior.reasoning)) {
       ev.push({ title: 'Checks of official registers and PubMed by this service', url: prior.sources?.[0], text: clip(prior.reasoning, 900) });
