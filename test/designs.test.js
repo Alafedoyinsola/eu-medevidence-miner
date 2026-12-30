@@ -17,7 +17,7 @@ test('how to answer is not searched for', () => {
 
 test('search words are read from the reply and used in all three searches', () => {
   const p = planOf('{"exposure":["Estrogen plus progestin","hormone therapy"],"outcome":["coronary heart disease"]}');
-  assert.deepEqual(p, { exposure: ['estrogen plus progestin', 'hormone therapy'], outcome: ['coronary heart disease'] });
+  assert.deepEqual(p, { exposure: ['estrogen plus progestin', 'hormone therapy'], outcome: ['coronary heart disease'], condition: [] });
   assert.match(searches(p).trial, /TITLE:"hormone therapy".*Randomized Controlled Trial/);
   assert.equal(planOf('no'), null);
   assert.equal(planOf('{"exposure":["x y"]}'), null);
@@ -44,4 +44,10 @@ test('a shortened abstract keeps the result on the outcome asked about before re
   const abstract = `Objective: to test it. Design: blinded trial. Setting: clinics. ${'Background detail follows here. '.repeat(20)}The primary outcome did not differ (relative hazard 0.99). ${'More detail here. '.repeat(30)}Total mortality did not differ (relative hazard 1.08). It did not help. Do not start it.`;
   const r = reading({ abstract }, ['heart disease'], 260);
   assert.ok(r.includes('0.99') && r.endsWith('Do not start it.') && r.length <= 260);
+});
+
+test('a named disease is what the studies must be on, not each outcome', () => {
+  const q = searches({ exposure: ['hydroxychloroquine'], outcome: ['mortality'], condition: ['covid-19'] });
+  assert.match(q.trial, /covid-19/);
+  assert.doesNotMatch(q.trial, /mortality/);
 });
