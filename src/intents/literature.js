@@ -31,6 +31,7 @@ const INSTRUCTIONS = [
 
 const STOP = new Set(('a an the and or but of in on at to for from by with as into than that this these those it its is are was were be been being do does did has have had ' +
   'will would can could may might should whether what which who how why when where there any some all most more less very compared versus vs ' +
+  'over under above aged years year old ' +
   'evidence evidence-based answer study studies trial trials research data effect effects effective efficacy efficacious ' +
   'reduce reduces reduced reducing lower lowers lowered decrease decreases increase increases improve improves improved prevent prevents cause causes ' +
   'association associations associated between incident quantitative results result cohort published peer-reviewed cite source link linked ' +
@@ -40,7 +41,8 @@ const STOP = new Set(('a an the and or but of in on at to for from by with as in
 
 /** The question with answering instructions removed. */
 export function topicOf(question) {
-  let q = ` ${question} `;
+  // trials of "tight" control are published as "intensive" control
+  let q = ` ${question} `.replace(/\b(?:tight(?:er|ly)?|strict(?:er|ly)?|aggressive)\s+(?=(?:blood[- ]pressure|bp|gly[ca]+emic|glucose|blood[- ](?:sugar|glucose))\b)/gi, 'intensive ');
   for (const re of INSTRUCTIONS) q = q.replace(re, ' ');
   return q.replace(/\s+/g, ' ').trim();
 }
@@ -167,8 +169,11 @@ export function withRecent(ranked, cites, max, now = new Date().getFullYear()) {
   const newest = [...new Set([fresh[0], fresh.find((a) => a.tier !== fresh[0]?.tier), ...fresh])].filter(Boolean).slice(0, half);
   return [...newest, ...ranked.filter((a) => !newest.includes(a))].slice(0, max);
 }
+/** Does the question limit itself to old age ("adults over 75", "aged 80 and older", "the elderly")? */
+export const oldAge = (q) => /\b(?:over|above|aged?|older than|at least|past)\s+(?:the age of\s+)?(?:6[05]|7\d|8\d|9\d)\b(?!\s*%)|\b(?:6[05]|7\d|8\d)\s*(?:\+|(?:years )?(?:and|or) (?:older|over|above))|\b(?:elderly|older (?:adults|people|patients)|very old|octogenarians?)\b/i.test(q);
+const OLD_TITLE = /\b(?:elderly|older|oldest|very old|geriatric|octogenarians?|aged (?:≥|>|&gt;|over )?\s?(?:[678]\d)|[78]\d years)/i;
 /** Europe PMC searches for the most cited reviews and trials with the question's subjects in the title: of all years, and of the last seven. */
-export function citedQueries(words, now = new Date().getFullYear()) {
+export function citedQueries(words, now = new Date().getFullYear(), old = false) {
   const all = words.filter((w) => !GENERIC.test(w) && !ASIDE.test(w));
   const own = all.slice(0, 3);
   if (own.length < 2) return [];
@@ -176,6 +181,8 @@ export function citedQueries(words, now = new Date().getFullYear()) {
   const build = (ws) => `${ws.map(one).join(' AND ')} AND (PUB_TYPE:"Meta-Analysis" OR PUB_TYPE:"Systematic Review" OR PUB_TYPE:"Randomized Controlled Trial") AND SRC:MED NOT PUB_TYPE:"Retracted Publication"`;
   const base = build(own);
   const out = [base, `${base} AND PUB_YEAR:[${now - 7} TO ${now}]`];
+  // trials in old age say so in their titles
+  if (old) out.push(`${base} AND (TITLE:elderly OR TITLE:older OR TITLE:aged OR TITLE:oldest)`);
   // the last thing named is often who or what it was for: "... in adolescents"
   if (all.length > 3) out.push(build([...all.slice(0, 2), all[all.length - 1]]));
   return out;
@@ -222,7 +229,7 @@ export async function literature(question, max = 4) {
   // the reviews and trials everyone cites on the subject: a relevance search ranks them below newer, looser matches
   const cites = new Map();
   if (!cohorts) {
-    const lists = await Promise.all(citedQueries(words).map((q) => mostCited(q, 6).catch(() => [])));
+    const lists = await Promise.all(citedQueries(words, undefined, oldAge(question)).map((q) => mostCited(q, 6).catch(() => [])));
     lists.flat().forEach((p) => cites.set(p.pmid, p.cites));
     const missing = [...cites.keys()].filter((id) => !seen.has(id));
     for (const a of missing.length ? await articlesFor(missing.map((id) => `${id}[uid]`).join(' OR '), 12).catch(() => []) : []) {
@@ -244,7 +251,7 @@ export async function literature(question, max = 4) {
     for (const x of more.filter(Boolean)) for (const a of x.articles) if (!seen.has(a.pmid) && a.abstract.length > 150) seen.set(a.pmid, { ...a, kind: x.tier.kind, tier: x.tier === REVIEW_TIER ? 3 : 2, early: x.tier === EARLY_TIER });
   }
   const year = question.match(/\bpublished\s+in\s+(20\d\d)\b/i)?.[1];
-  const ranked = [...seen.values()].map((a) => ({ ...a, score: overlap(a, words, cohorts) + (a.tier === 0 && !/protocol/i.test(a.title) ? 1 : 0) + Math.log10(1 + (cites.get(a.pmid) ?? 0)) + (year && String(a.year) === year ? 4 : 0) + (a.early ? 3 : 0) - (cohorts || figures ? 0 : missed(a) * 1.5) + (cohorts ? cohortFit(a) : figures && FIGURES.test(a.abstract) ? 2 : 0) }))
+  const ranked = [...seen.values()].map((a) => ({ ...a, score: overlap(a, words, cohorts) + (a.tier === 0 && !/protocol/i.test(a.title) ? 1 : 0) + Math.log10(1 + (cites.get(a.pmid) ?? 0)) + (year && String(a.year) === year ? 4 : 0) + (a.early ? 3 : 0) + (oldAge(question) && OLD_TITLE.test(a.title) ? 3 : 0) - (cohorts || figures ? 0 : missed(a) * 1.5) + (cohorts ? cohortFit(a) : figures && FIGURES.test(a.abstract) ? 2 : 0) }))
     .filter((a) => !/^(?:withdrawn|retracted)\b/i.test(a.title))
     .filter((a) => a.score >= need).sort((x, y) => y.score - x.score || Number(y.year) - Number(x.year));
   if (!ranked.length) return null;

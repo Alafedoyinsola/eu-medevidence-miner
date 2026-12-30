@@ -40,3 +40,12 @@ test('a label sold under the generic name is the one read, not the brand', async
   assert.deepEqual(r.others, [{ maker: 'Maker B', date: '2025-10-01' }]);
   assert.equal(r.dates.length, 3);
 });
+
+test('tight control is searched as intensive control, in the age asked about', async () => {
+  const { evidenceTerms, oldAge, citedQueries } = await import('../src/intents/literature.js');
+  const q = 'What do randomized trials show about whether tight blood pressure control reduces cardiovascular events in adults over 75?';
+  const w = evidenceTerms(q);
+  assert.ok(w.includes('intensive') && !w.includes('tight') && !w.includes('over'), w.join(' '));
+  assert.ok(oldAge(q)); assert.ok(oldAge('statins in people aged 80 and older')); assert.ok(!oldAge('a fall of over 70% in cases')); assert.ok(!oldAge('statins in adults'));
+  assert.ok(citedQueries(w, 2026, true).some((x) => /TITLE:elderly/.test(x))); assert.ok(!citedQueries(w, 2026).some((x) => /elderly/.test(x)));
+});
