@@ -6,7 +6,7 @@ import { cached, clip } from '../http.js';
 import { chat, llmModel } from '../sources/llm.js';
 import { irsEvidence } from '../sources/irs.js';
 import { whoFigures } from '../sources/who.js';
-import { articleTables, articleText, fitsRelease, misconceptions, search, titleFor, workTitles } from '../sources/wikipedia.js';
+import { articleTables, articleText, fitsRelease, misconceptions, releaseClaim, search, titleFor, workTitles } from '../sources/wikipedia.js';
 
 /** Grouped citations one by one: "[1, 2, 6]" and "[2-4]" become "[1][2][6]" and "[2][3][4]". */
 export const splitCites = (text) => String(text).replace(/\[(\d{1,2}(?:\s*[,;\u2013-]\s*\d{1,2})+)\]/g, (_, g) => g.split(/\s*[,;]\s*/).flatMap((x) => {
@@ -290,6 +290,14 @@ export async function llmRewrite(claim, result) {
   });
 }
 
+/** For a release claim: the reasoning without a closing "No evidence shows a 2011 release", which passages on one work cannot support. */
+export function withoutAbsence(claim, reasoning) {
+  if (!releaseClaim(claim)) return reasoning;
+  const all = String(reasoning).split(/(?<=[.!?\]])\s+(?=[A-Z])/);
+  const kept = all.filter((x, i) => i === 0 || !/^(?:There (?:is|was) |The (?:evidence|passages?) (?:shows?|gives?|contains?) )?no (?:evidence|record|source|passage|indication|mention)\b/i.test(x));
+  return kept.join(' ');
+}
+
 /** For a claim on which country produces more: the passages' sentences that rank producers, set out for the model. */
 export function rankings(claim, ev) {
   const thing = outputTitles(claim)[0]?.split(' ')[0].toLowerCase();
@@ -337,7 +345,7 @@ export async function llmVerdict(claim, prior) {
       ? ` The passages retrieved do not state this directly; the verdict rests on the model's general knowledge (${llmModel()}).`
       : ` Verdict written by a language model (${llmModel()}) from the cited text, which this service fetched itself.`;
     // citations refer to the numbered passages; name them so the reasoning reads on its own
-    const named = splitCites(reply.reasoning).replace(/\[(\d+)\]/g, (s, n) => (ev[n - 1] ? `[${ev[n - 1].title}]` : ''));
+    const named = splitCites(withoutAbsence(claim, reply.reasoning)).replace(/\[(\d+)\]/g, (s, n) => (ev[n - 1] ? `[${ev[n - 1].title}]` : ''));
     return { verdict: reply.verdict, reasoning: `${named}${note}`, sources };
   });
 }

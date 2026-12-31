@@ -64,3 +64,10 @@ test('a release claim is judged on the very work it names', async () => {
   assert.equal(fitsRelease(c, 'Get Closer (Keith Urban album)', 'Get Closer is an album by Keith Urban.'), true);
   assert.equal(fitsRelease('Canberra is the capital of Australia.', 'Sydney', ''), true);
 });
+
+test('a release verdict does not claim that nothing else was released', async () => {
+  const { withoutAbsence } = await import('../src/intents/llmverdict.js');
+  assert.equal(withoutAbsence('Keith Urban was released by Capitol Nashville in 2011.', 'False; it came out on 19 October 1999. No evidence shows a 2011 release for him.'), 'False; it came out on 19 October 1999.');
+  const other = 'The claim is false. No evidence links vaccines to autism.';
+  assert.equal(withoutAbsence('Vaccines cause autism.', other), other);
+});
