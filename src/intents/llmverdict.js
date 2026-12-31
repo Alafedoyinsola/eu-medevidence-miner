@@ -52,6 +52,15 @@ export function tableEvidence(tables, claim, max = 900) {
 // sentences that say what followed from something, or what it is remembered for
 const WEIGHT = /\b(?:influenced|legacy|inspired|paved the way|foundations? (?:of|for)|cornerstone|turning point|precedent|significan(?:t|ce) (?:of|because|for|as)|importan(?:t|ce) (?:of|because|as)|regarded as|considered (?:to be )?(?:one|the|an?)|led to the|for the first time)\b/i;
 
+// what a theory or invention is good for, and what bore it out: "GPS must account for relativistic effects in order to work"
+const USES = /\b(?:GPS|Global Positioning|in order to work|practical (?:use|application|importance)s?|(?:is|are) (?:now )?(?:widely|commonly|routinely) used|(?:has|have|find|found|finds) (?:many |numerous |wide |important )?applications?)\b/i;
+const PROOF = /\b(?:predict\w*|theor(?:y|ies)|hypothes[ie]s|effects?)\b.{0,120}\b(?:confirmed|verified|validated)\b.{0,40}\b(?:by|in|with|tests?|experiments?|observations?)\b/i;
+/** One sentence on practical use and one on what confirmed it, where an article has them. */
+export function usesOf(list) {
+  const use = list.find((s) => USES.test(s)), proof = list.find((s) => s !== use && PROOF.test(s));
+  return [proof, use].filter(Boolean);
+}
+
 /** What a question on significance is about: "biodiversity" in "Why is biodiversity important to farmers?". */
 export const matterOf = (q) => {
   const s = String(q).replace(/[?!.]+\s*$/, '');
@@ -182,7 +191,8 @@ export async function wikipediaEvidence(claim, { query, lead = [], name = null, 
     if (meaning && (a.title === main || (main && k === 0) || (!/\)$/.test(a.title) && said.includes(` ${words(a.title).join(' ')} `)))) {
       const intro = clip(paras.slice(0, 5).join(' '), 4200);
       const why = sentences(paras.slice(1).join(' ')).filter((s) => s.length > 60 && s.length < 450 && WEIGHT.test(s) && !intro.includes(s)).slice(0, 4);
-      return { title: `Wikipedia: ${a.title}`, url: a.url, text: [intro, ...why].join(' … ') };
+      const uses = usesOf(sentences(paras.slice(1).join(' ')).filter((s) => s.length > 60 && s.length < 450 && !intro.includes(s) && !why.includes(s)));
+      return { title: `Wikipedia: ${a.title}`, url: a.url, text: [intro, ...why, ...uses].join(' … ') };
     }
     const opening = clip(paras.slice(0, 2).join(' '), 900);
     // sentences that name the very thing asked about come first

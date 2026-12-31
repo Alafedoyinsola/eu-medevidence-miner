@@ -66,3 +66,10 @@ test('a designation such as SHA-256 is looked up also as the first word of a cla
   assert.deepEqual(designations('IPv6 addresses are 128 bits long'), ['IPv6']);
   for (const c of ['In 2019 the USA won 3 medals', 'Water boils at 100 C', 'Canberra has 450,000 people']) assert.deepEqual(designations(c), []);
 });
+
+test('what a theory is used for and what confirmed it is read beside why it matters', async () => {
+  const { usesOf } = await import('../src/intents/llmverdict.js');
+  const gps = 'Global positioning systems such as GPS must account for all of the relativistic effects in order to work with precision.';
+  assert.deepEqual(usesOf(['Einstein wrote it in Berlin.', gps, 'The predicted deflection of light was confirmed by the 1919 expedition.']), ['The predicted deflection of light was confirmed by the 1919 expedition.', gps]);
+  assert.deepEqual(usesOf(['The term was used by the scribes to refer to the larger document.', 'In 1253, Henry confirmed the charters once again in exchange for taxation.']), []);
+});
