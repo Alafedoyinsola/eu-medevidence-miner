@@ -11,6 +11,7 @@
  * register, 502 a register could not be read. A register that could not be read is never
  * reported as "no trials" or "not authorised".
  */
+import { surviveNetworkFault } from './http.js';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { InputError, UpstreamError } from './http.js';
@@ -20,6 +21,8 @@ import { researchTrials } from './intents/trials.js';
 import { emaTable } from './sources/ema.js';
 import { checkSecond } from './sources/llm.js';
 import { misconceptions } from './sources/wikipedia.js';
+
+surviveNetworkFault();
 
 const ROUTES = {
   '/trials': researchTrials,

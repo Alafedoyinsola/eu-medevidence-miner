@@ -26,6 +26,18 @@ async function once(url, { method = 'GET', body, headers = {}, timeoutMs = 20000
   }
 }
 
+/** Lets go of an answer nobody reads: left open, it can bring Node's own network code down. */
+export const release = (res) => res.body?.cancel().catch(() => {});
+
+/** That fault of Node's ends the whole service though no request needs it: it is logged and passed over. Any other still stops the service. */
+export const isNetworkFault = (err) => /node:internal\/deps\/undici/.test(err?.stack ?? '') && err?.code === 'ERR_ASSERTION';
+export function surviveNetworkFault() {
+  process.on('uncaughtException', (err) => {
+    console.error(isNetworkFault(err) ? 'network fault passed over:' : 'fatal:', err);
+    if (!isNetworkFault(err)) process.exit(1);
+  });
+}
+
 export async function request(source, url, opts = {}) {
   let lastErr;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -33,11 +45,12 @@ export async function request(source, url, opts = {}) {
       const res = await once(url, opts);
       if (res.status === 404 && opts.allow404) return res;
       if (res.status >= 500 || res.status === 429) {
+        release(res);
         lastErr = new UpstreamError(source, `HTTP ${res.status}`);
         await new Promise((r) => setTimeout(r, 600));
         continue;
       }
-      if (!res.ok) throw new UpstreamError(source, `HTTP ${res.status}`);
+      if (!res.ok) { release(res); throw new UpstreamError(source, `HTTP ${res.status}`); }
       return res;
     } catch (err) {
       if (err instanceof UpstreamError && !String(err.message).match(/HTTP 5|HTTP 429/)) throw err;
