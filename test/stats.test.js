@@ -34,6 +34,17 @@ test('a question about the registers is told apart from one about a condition', 
   assert.ok(!none('Which registries cover rare disease trials in France?'));
 });
 
+test('register counts say what is missing without ISRCTN and name no made-up condition', async () => {
+  const { researchTrials } = await import('../src/intents/trials.js');
+  const real = globalThis.fetch;
+  globalThis.fetch = async (u) => (/clinicaltrials\.gov/.test(String(u)) ? new Response(JSON.stringify({ totalCount: 12, studies: [] })) : new Response('down', { status: 404 }));
+  try {
+    const r = await researchTrials({ question: 'Compare public clinical trial registry coverage for multi-country Phase II/III studies operating across Germany and the United Kingdom in 2026.' });
+    assert.match(r.answer, /ISRCTN \(the UK-based register.*could not be read just now, so UK trials registered only there are not counted/);
+    assert.equal(r.parsed.condition, null); assert.match(r.partial, /ISRCTN/);
+  } finally { globalThis.fetch = real; }
+});
+
 test('ClinicalTrials.gov stands in when ISRCTN is down', async () => {
   const { researchTrials } = await import('../src/intents/trials.js');
   const real = globalThis.fetch;

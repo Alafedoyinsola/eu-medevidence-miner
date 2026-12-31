@@ -85,14 +85,14 @@ export async function registerCounts(q) {
   if (inCtis.length) {
     parts.push(ctis ? `EU CTIS (statutory register for EU/EEA medicine trials since 31 January 2023): ${ctis.map((x) => `${x.c}: ${n(x.all)}${q.phases.length ? ` ${phase.replace(' (integrated phases included)', '')}` : ''} trials, ${n(x.running)} ongoing, of which ${n(x.beyond)} also have sites outside the EU/EEA`).join('; ')}. CTIS leaves out trials that ended under the old Directive (those stay in EudraCT) and studies that are not medicine trials.` : 'EU CTIS could not be read just now.');
   }
-  parts.push(isr ? `ISRCTN (UK-based, all study types, voluntary for other countries): ${multi ? `${n(isr[0])} trials recruiting in ${both} together; ` : ''}${places.map((c, k) => `${c} ${n(isr[k + 1])}`).join(', ')}${q.phases.length ? `, same phases` : ''}, whatever their status.` : 'ISRCTN could not be read just now.');
+  parts.push(isr ? `ISRCTN (UK-based, all study types, voluntary for other countries): ${multi ? `${n(isr[0])} trials recruiting in ${both} together; ` : ''}${places.map((c, k) => `${c} ${n(isr[k + 1])}`).join(', ')}${q.phases.length ? `, same phases` : ''}, whatever their status.` : `ISRCTN (the UK-based register, all study types, voluntary) could not be read just now${places.includes('United Kingdom') ? ', so UK trials registered only there are not counted here' : ''}.`);
   parts.push(ctg ? `ClinicalTrials.gov (US register, open to every country): running now, ${places.map((c, k) => `${c} ${n(ctg[k + 2])}`).join(', ')}${multi ? `; ${both} together ${n(ctg[1])}` : ''}.` : 'ClinicalTrials.gov could not be read just now.');
   parts.push(`How to read this: one trial is often in two or three registers, so the counts must not be added up${outside.length && inCtis.length ? `; to follow a trial running in ${both}, use its ClinicalTrials.gov record for the whole trial and CTIS for the EU documents and per-country status` : ''}. Counts are the registers' own, read live; the registers define status and phase slightly differently.`);
   const sources = [ctg && 'https://clinicaltrials.gov/', ctis?.length && 'https://euclinicaltrials.eu/ctis-public/search', isr && 'https://www.isrctn.com/'].filter(Boolean);
   const failed = [inCtis.length && !ctis && 'EU CTIS', !isr && 'ISRCTN', !ctg && 'ClinicalTrials.gov'].filter(Boolean);
   return {
     answer: parts.join(' '), brief: clip(`Register counts: ${places.map((c) => COUNTRIES[c][0]).join('+')}${ctg ? `, CT.gov ${ctg[1]} running` : ''}`, 80),
-    source_count: sources.length, sources, parsed: q, as_of: today, ctis: null, isrctn: null,
+    source_count: sources.length, sources, parsed: { ...q, condition: null }, as_of: today, ctis: null, isrctn: null,
     counts: { ctis, isrctn: isr, clinicaltrials_gov: ctg }, partial: failed.length ? `Not read: ${failed.join(', ')}` : undefined,
   };
 }
