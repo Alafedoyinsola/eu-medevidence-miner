@@ -6,7 +6,7 @@ import { cached, clip } from '../http.js';
 import { chat, llmModel } from '../sources/llm.js';
 import { irsEvidence } from '../sources/irs.js';
 import { whoFigures } from '../sources/who.js';
-import { articleTables, articleText, misconceptions, search, titleFor } from '../sources/wikipedia.js';
+import { articleTables, articleText, fitsRelease, misconceptions, search, titleFor, workTitles } from '../sources/wikipedia.js';
 
 /** Grouped citations one by one: "[1, 2, 6]" and "[2-4]" become "[1][2][6]" and "[2][3][4]". */
 export const splitCites = (text) => String(text).replace(/\[(\d{1,2}(?:\s*[,;\u2013-]\s*\d{1,2})+)\]/g, (_, g) => g.split(/\s*[,;]\s*/).flatMap((x) => {
@@ -172,6 +172,8 @@ export async function wikipediaEvidence(claim, { query, lead = [], name = null, 
     const own = (await Promise.all(lead.map((t) => titleFor(t).catch(() => null)))).filter(Boolean);
     titles.splice(0, titles.length, ...[...new Set([...own, ...titles])].slice(0, 6));
   }
+  const works = query ? [] : await workTitles(claim).catch(() => []);
+  if (works.length) titles.splice(0, titles.length, ...[...new Set([...works, ...titles])].slice(0, 5));
   const paid = query ? null : currencyClaim(claim);
   if (paid) {
     // the money named has an article that says whose it is, and so has the money the country does use
@@ -192,7 +194,7 @@ export async function wikipediaEvidence(claim, { query, lead = [], name = null, 
   }
   const main = meaning ? await titleFor(matterOf(claim)).catch(() => null) : null;
   if (main) titles.splice(0, titles.length, ...[...new Set([main, ...titles])].slice(0, 4));
-  const arts = (await Promise.all(titles.map((t) => articleText(t).catch(() => null)))).filter((a) => a && !/\bmay (?:also )?refer to:/i.test(a.text.slice(0, 250)));
+  const arts = (await Promise.all(titles.map((t) => articleText(t).catch(() => null)))).filter((a) => a && !/\bmay (?:also )?refer to:/i.test(a.text.slice(0, 250)) && (query || fitsRelease(claim, a.title, a.text)));
   // a claim with figures about something named in it: the article's tables may be the only place that states them
   const said = ` ${words(claim).join(' ')} `;
   const tables = await Promise.all(arts.map((a) => (/\d/.test(claim) && said.includes(` ${words(a.title.replace(/\s*\(.*\)$/, '')).join(' ')} `)
@@ -236,6 +238,8 @@ Rules:
 - For a claim that compares two things, give the measurement of each with its unit, each cited to the passage that states it, and say plainly which is greater and by roughly how much. When the units differ, also give both in the same unit. Never write "the passage" or "according to the passage": state the fact and cite it.
 - Give every figure in the units its passage states. Never convert a unit yourself or print a converted figure no passage gives; when the units differ, compare them in words ("several times higher").
 - When two or more passages state the settling fact, cite each of them.
+- A thing said to be released that bears a person's or a band's name is the work of that name (a self-titled album) when a passage describes one: judge the claim on that work, and give its own date and label.
+- Never say that something did not happen, or that there is no evidence of it, only because the passages do not mention it.
 Reply with JSON only, no other text:
 {"verdict": "...", "basis": "evidence" or "general knowledge", "reasoning": "two or three sentences: first state plainly whether the claim is true or false and the correct fact, then the supporting text with its citation, including the figure, date or name in the evidence that settles it when there is one", "cited": [numbers]}`;
 

@@ -6,7 +6,7 @@
 //     number contradicts it.
 // Anything weaker is answered Unverified. Every verdict quotes the sentence it rests on.
 import { clip } from '../http.js';
-import { articleText, misconceptions, search, titleFor } from '../sources/wikipedia.js';
+import { articleText, fitsRelease, misconceptions, search, titleFor, workTitles } from '../sources/wikipedia.js';
 
 const STOP = new Set(('a an the and or but of in on at to for from by with as into onto over under about than then that this these those it its is are was were be been being am do does did has have had having will would shall should can could may might must not no never nor ' +
   'there here which who whom whose what when where why how all any some most more less very only just also even still such so if while because though although true false claim fact really actually ' +
@@ -210,7 +210,8 @@ async function judgeGeneral(claim, unverified) {
 
   // the claim as a whole, then each name in it ("Hamlet" for "Shakespeare wrote Hamlet")
   const named = await Promise.all(properNames(claim).slice(0, 2).map((n) => titleFor(n).catch(() => null)));
-  const titles = [...new Set([...named.filter(Boolean), ...(await search(claim, 4))])];
+  const works = await workTitles(claim).catch(() => []);
+  const titles = [...new Set([...works, ...named.filter(Boolean), ...(await search(claim, 4))])];
   // the article the claim is about: its title words are in the claim
   const claimSet = new Set(c.terms);
   // "Mercury (planet)", "São Gonçalo, Rio de Janeiro": the subject is before the bracket or comma
@@ -221,7 +222,7 @@ async function judgeGeneral(claim, unverified) {
     return ownNums && tt.length && tt.filter((x) => hasTerm(claimSet, x)).length / tt.length >= 0.67;
   }).slice(0, 3);
   const articles = await Promise.all(about.map((t) => articleText(t)));
-  const found = articles.filter(Boolean).map((a) => ({ a, j: judgeArticle(c, a.title, a.text) })).filter((f) => f.j);
+  const found = articles.filter((a) => a && fitsRelease(claim, a.title, a.text)).map((a) => ({ a, j: judgeArticle(c, a.title, a.text) })).filter((f) => f.j);
   // An article's lead outweighs a sentence deep in any article; strong evidence both ways is Mixed,
   // weak evidence both ways is not judged.
   const sup = found.filter((f) => f.j.support).sort((x, y) => (better(x.j.support, y.j.support) ? -1 : 1));

@@ -49,3 +49,18 @@ test('myth entries: a claim on the topic states the myth unless it denies a nega
   // the entry corrects a date the claim does not give
   assert.equal(matchMyth(parseGeneral('The Declaration of Independence was signed in 1776'), entries), null);
 });
+
+test('a release claim is judged on the very work it names', async () => {
+  const { releaseClaim, fitsRelease } = await import('../src/sources/wikipedia.js');
+  assert.deepEqual(releaseClaim('Get Closer by Keith Urban was released by Capitol Nashville in 2010.'), { work: 'Get Closer', artist: 'Keith Urban', label: 'Capitol Nashville' });
+  assert.deepEqual(releaseClaim('Keith Urban was released by Capitol Nashville in 2011.'), { work: 'Keith Urban', artist: null, label: 'Capitol Nashville' });
+  assert.deepEqual(releaseClaim('Abbey Road was released in 1975.'), { work: 'Abbey Road', artist: null, label: null });
+  assert.equal(releaseClaim('Nelson Mandela was released from prison in 1990.'), null);
+  assert.equal(fitsRelease('The iPhone was released by Apple in 2007.', 'iPhone', ''), true);
+  assert.equal(releaseClaim('Canberra is the capital of Australia.'), null);
+  const c = 'Get Closer by Keith Urban was released by Capitol Nashville in 2010.';
+  assert.equal(fitsRelease(c, 'Get Close', 'Get Close is an album by the Pretenders released in 1986.'), false);
+  assert.equal(fitsRelease(c, 'Get Closer', 'Get Closer is an album by Linda Ronstadt.'), false);
+  assert.equal(fitsRelease(c, 'Get Closer (Keith Urban album)', 'Get Closer is an album by Keith Urban.'), true);
+  assert.equal(fitsRelease('Canberra is the capital of Australia.', 'Sydney', ''), true);
+});

@@ -40,6 +40,37 @@ export async function titleFor(name) {
   return (await search(name, 1))[0] ?? null;
 }
 
+const RELEASED = /^\s*(?:the\s+(?:album|song|single|EP|film|movie|record)\s+)?["“'‘]?(.{1,80}?)["”'’]?(?:,?\s+by\s+(\p{Lu}[^,]{1,60}?))?,?\s+(?:was|were|is|are)\s+(?:(?:an?|the)\s+(?:[\p{L}-]+\s+){0,4}?(?:by\s+(\p{Lu}[^,]{1,60}?),?\s+)?)?(?:(?:first|originally|officially)\s+)?(?:released|issued)\b(?!\s+from\b)(?:.*?\b(?:by|through|via|on)\s+(\p{Lu}[\p{L}\d&.' -]{1,50}?)(?=\s+(?:in|on)\s+[\p{L}\d ,]*\d|[.,;]|$))?/iu;
+/** For a claim that something was released: { work, artist, label }, else null. */
+export function releaseClaim(claim) {
+  const m = String(claim).trim().match(RELEASED);
+  if (!m || !/^[\p{Lu}\d]/u.test(m[1]) || /\b(?:not|never)\b/i.test(m[1])) return null;
+  return { work: m[1].trim(), artist: (m[2] ?? m[3])?.trim() ?? null, label: m[4]?.trim() ?? null };
+}
+const bare = (t) => t.replace(/\s*\([^)]*\)$/, '').replace(/^the\s+/i, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/**
+ * Articles titled by the very work a release claim names, the artist's own first. A work may share
+ * its name with its maker ("Keith Urban", the 1999 album) or nearly with another ("Get Close").
+ */
+export async function workTitles(claim) {
+  const r = releaseClaim(claim);
+  if (!r) return [];
+  const ask = `intitle:"${r.work.replace(/^the\s+/i, '').replace(/"/g, '')}"`;
+  // a name borne by many songs' titles hides the album called just that, unless albums are asked for
+  const found = [...new Set((await Promise.all([search(`${ask} ${r.artist ?? r.label ?? ''}`.trim(), 8), r.artist ? [] : search(`${ask} album ${r.label ?? ''}`.trim(), 8).catch(() => [])])).flat())];
+  const by = r.artist?.toLowerCase();
+  const rank = (t) => (by && t.toLowerCase().includes(by) ? 0 : 2) + (/\((?:[^)]*\s)?(?:album|EP)\)$/i.test(t) ? 0 : 1);
+  return found.filter((t) => bare(t) === bare(r.work) && t.toLowerCase() !== by).map((t, i) => ({ t, i }))
+    .sort((a, b) => rank(a.t) - rank(b.t) || a.i - b.i).slice(0, 3).map((x) => x.t);
+}
+/** May an article be used to judge a release claim? Only one on something the claim names, that also names the artist. */
+export function fitsRelease(claim, title, text) {
+  const r = releaseClaim(claim);
+  if (!r) return true;
+  const said = ` ${bare(`${claim} `)} `;
+  return said.includes(` ${bare(title)} `) && (!r.artist || text.toLowerCase().includes(r.artist.toLowerCase()));
+}
+
 /** Plain text of an article (redirects followed), capped; null when there is no such page. */
 export async function articleText(title) {
   return cached(`wkt|${title}`, 24 * 3600_000, async () => {
