@@ -143,6 +143,15 @@ export function nearMyths(claim, entries) {
 /** A claim's own designations: "SHA-256", "AES-128", "IPv6", "GPT-4", also as its first word. */
 export const designations = (claim) => [...new Set(String(claim).match(/(?<![\p{L}\d-])(?=[\p{L}\d.\/-]*\d)(?=(?:[\p{L}\d.\/-]*\p{Lu}){2})\p{Lu}[\p{L}\d]*(?:[-\/.]?[\p{L}\d]+)*(?![\p{L}\d])/gu) ?? [])].slice(0, 2);
 
+const MONEY = "(?:rupee|rupiah|dollar|euro|pound|peso|franc|leu|lev|krona|krone|kr\u00f3na|koruna|z\u0142oty|zloty|forint|yen|yuan|renminbi|won|baht|ringgit|dong|lira|dinar|dirham|riyal|rial|shekel|rand|naira|cedi|shilling|birr|kwacha|pula|real|sol|bol\u00edvar|quetzal|lempira|c\u00f3rdoba|col\u00f3n|guaran\u00ed|ruble|rouble|hryvnia|tenge|som|som|manat|lari|dram|taka|kyat|kip|riel|tugrik|afghani|escudo|metical|kwanza|dalasi|leone|ariary|lek|denar|gourde|balboa|pa\u02bbanga|tala|vatu|kina)s?";
+/** For a claim on what money a country uses: { money, country }, else null. */
+export function currencyClaim(claim) {
+  const money = claim.match(new RegExp(`\\b(\\p{Lu}[\\p{L}-]+\\s+(?:new\\s+)?${MONEY})(?![\\p{L}])`, 'u'))?.[1] ?? claim.match(new RegExp(`(?:currency|uses?|using|used)\\b.{0,30}?\\b(${MONEY})(?![\\p{L}])`, 'u'))?.[1];
+  if (!money || !/\b(?:currenc(?:y|ies)|uses?|used|using|legal tender|money)\b/i.test(claim)) return null;
+  const country = (claim.replace(money, ' ').match(/\p{Lu}[\p{L}'’-]+(?:\s+(?:(?:and|of|the)\s+)?\p{Lu}[\p{L}'’-]+)*/gu) ?? []).map((n) => n.replace(/^The\s+/, '')).find((n) => n && n !== 'The');
+  return country ? { money, country } : null;
+}
+
 /** Up to four on-topic Wikipedia passages: each article's opening and its sentences closest to the claim. */
 export async function wikipediaEvidence(claim, { query, lead = [], name = null, meaning = false } = {}) {
   const caps = (claim.match(/\b[A-Z][\p{L}\d'’-]+(?:\s+(?:of|the|de|van|von|da|and|&)?\s*[A-Z][\p{L}\d'’-]+)*/gu) ?? []).filter((n, i) => i > 0 || n.split(/\s+/).length > 1);
@@ -162,6 +171,12 @@ export async function wikipediaEvidence(claim, { query, lead = [], name = null, 
   if (lead.length) {
     const own = (await Promise.all(lead.map((t) => titleFor(t).catch(() => null)))).filter(Boolean);
     titles.splice(0, titles.length, ...[...new Set([...own, ...titles])].slice(0, 6));
+  }
+  const paid = query ? null : currencyClaim(claim);
+  if (paid) {
+    // the money named has an article that says whose it is, and so has the money the country does use
+    const own = [await titleFor(paid.money).catch(() => null), ...(await search(`currency of ${paid.country}`, 1).catch(() => []))].filter(Boolean);
+    titles.splice(0, titles.length, ...[...new Set([...own, ...titles])].slice(0, 5));
   }
   const goods = query ? [] : outputTitles(claim);
   if (goods.length) {

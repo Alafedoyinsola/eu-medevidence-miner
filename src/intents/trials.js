@@ -11,6 +11,7 @@ import { ISRCTN_QUESTION, isrctnAnswer } from './isrctnlookup.js';
 import { outcomeAnswer } from './outcome.js';
 import { designsAnswer } from './designs.js';
 import { fifaAnswer } from './fifaranking.js';
+import { gsqAnswer } from '../sources/gsq.js';
 import { namesNoCondition, registerCounts } from './registercounts.js';
 import { EUCT_QUESTION, euctAnswer } from './euctlookup.js';
 import { EUDRACT_RE, eudractAnswer } from './eudractlookup.js';
@@ -73,6 +74,8 @@ async function runResearch(input) {
   const gene = await geneAnswer(question).catch((err) => { console.error(`gene lookup failed: ${err.message}`); return null; });
   if (gene) return gene;
   // the current FIFA ranking changes every few weeks: read from its table, not from article text
+  const site = await gsqAnswer(question).catch((err) => { console.error('Queensland record not read:', err.message); return null; });
+  if (site) return site;
   const fifa = await fifaAnswer(question).catch(() => null);
   if (fifa) return fifa;
   // how a company's own trial will turn out: from its register entries and posted results
