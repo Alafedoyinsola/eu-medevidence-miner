@@ -175,3 +175,18 @@ test('a misconception worded otherwise is offered as evidence, and chance finds 
   assert.equal(got.length, 1); assert.match(got[0].text, /Ostriches/);
   assert.ok(shared('ostriches bury their heads in the sand when frightened', 'Muffin the Mule is a British puppet show') < 0.34);
 });
+
+test('sentences the clip cut from an article\'s opening can still settle a claim', async () => {
+  const { closest, pastOpening } = await import('../src/intents/llmverdict.js');
+  const paras = ['Ann Example is a former bowler who played for her country. ' + 'She played many seasons of domestic cricket for her home side. '.repeat(3).trim(), 'She is one of four Test bowlers who made their debut after thirty to take more than 100 wickets.', 'She later coached a school team in her home town.'];
+  const opening = paras.slice(0, 2).join(' ').slice(0, 150);
+  const claim = 'Ann Example is one of four Test bowlers that made their debut after the age of 30 to take more than 100 Test wickets.';
+  assert.match(closest(pastOpening(paras, opening), claim, 'Ann Example')[0], /one of four Test bowlers/);
+});
+
+test('where a thing is found: the article on the thing leads', async () => {
+  const { placedThing } = await import('../src/intents/background.js');
+  assert.equal(placedThing('Where can you find dna in the body?'), 'dna');
+  assert.equal(placedThing('Where is the pituitary gland located?'), 'pituitary gland');
+  for (const q of ['Where can I find information on visas?', 'Where was he found?', 'Where was gold first found in California?', 'What is DNA?']) assert.equal(placedThing(q), null, q);
+});

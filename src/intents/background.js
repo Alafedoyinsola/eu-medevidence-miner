@@ -237,6 +237,15 @@ async function firstPage(titles) {
   return pages.find((p) => p && !/\b(?:may|can)\s+(?:also\s+)?refer\s+to\b/i.test(p.text.slice(0, 300)))?.title ?? null;
 }
 
+// "Where can you find dna in the body?": the article on the thing itself says where it is; a search on the words finds crime stories
+const PLACE = /^\s*where\s+(?:(?:can|could|do|does|would|might|is|are|was|were)\s+)(?:(?:you|we|i|one|people|someone)\s+)?(?:usually\s+|normally\s+|typically\s+)?(?:find\s+)?(?:the\s+|an?\s+)?(.+?)(?:\s+(?:be\s+)?(?:found|located|situated|stored|kept))?(?:\s+(?:in|on|inside|within)\s+(?:the\s+|an?\s+|your\s+|our\s+)?[\p{L}\s-]+)?\s*[?.]*\s*$/iu;
+/** The thing a question asks the place of, or null. */
+export function placedThing(q) {
+  if (!/\b(?:find|found|located|situated|stored|kept)\b/i.test(q)) return null;
+  const t = String(q).match(PLACE)?.[1]?.trim();
+  return t && t.split(/\s+/).length <= 4 && !/\b(?:first|last|ever|originally)$/i.test(t) && !/^(?:it|they|them|this|that|these|those|he|she|information|out|more)\b/i.test(t) ? t : null;
+}
+
 /** The articles such a question needs: on what it names, and those that join that name to the rest of what is asked. */
 async function neededTitles(question) {
   const held = heldRecords(question);
@@ -250,6 +259,8 @@ async function neededTitles(question) {
     const [own, said] = await Promise.all([firstPage(work).catch(() => null), llmEnabled() ? askTitles(question) : []]);
     if (own || said.length) return [...new Set([own, ...said].filter(Boolean))].slice(0, 5);
   }
+  const placed = placedThing(question);
+  if (placed && !isNested(question)) return [placed];
   if (!isNested(question)) return [];
   const name = nameIn(question);
   const rest = keyWords(question.replace(name ?? '', ' ')).replace(/\b(?:man|woman|person|someone|act)\b/gi, ' ').replace(/[^\p{L}\p{N}\s-]/gu, ' ').replace(/\s+/g, ' ').trim();

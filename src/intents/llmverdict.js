@@ -152,6 +152,9 @@ export function currencyClaim(claim) {
   return country ? { money, country } : null;
 }
 
+/** An article's sentences past its clipped opening, with those the clip cut off: the one that settles a claim is often there. */
+export const pastOpening = (paras, opening) => [...sentences(paras.slice(0, 2).join(' ')).filter((s) => !opening.includes(s)), ...sentences(paras.slice(2).join(' '))];
+
 /** Up to four on-topic Wikipedia passages: each article's opening and its sentences closest to the claim. */
 export async function wikipediaEvidence(claim, { query, lead = [], name = null, meaning = false } = {}) {
   const caps = (claim.match(/\b[A-Z][\p{L}\d'’-]+(?:\s+(?:of|the|de|van|von|da|and|&)?\s*[A-Z][\p{L}\d'’-]+)*/gu) ?? []).filter((n, i) => i > 0 || n.split(/\s+/).length > 1);
@@ -215,11 +218,11 @@ export async function wikipediaEvidence(claim, { query, lead = [], name = null, 
     const opening = clip(paras.slice(0, 2).join(' '), 900);
     // sentences that name the very thing asked about come first
     const naming = name ? sentences(paras.join(' ')).filter((s) => s.length < 600 && s.toLowerCase().includes(name.toLowerCase())).slice(0, 2) : [];
-    const body = sentences(paras.slice(2).join(' ')).filter((s) => s.length > 30 && s.length < 500);
+    const body = pastOpening(paras, opening).filter((s) => s.length > 30 && s.length < 500);
     const heat = !query && HEAT.test(claim) ? heatSentences(body, a.title) : [];
     const scored = [...heat, ...closest(body, claim, a.title, extra).filter((s) => !heat.includes(s))].slice(0, 5);
     if (query && asksWhen(claim) && words(a.title.replace(/\s*\(.*\)$/, '')).every((w) => said.includes(` ${w} `))) {
-      const dated = datedSentences(sentences(paras.slice(2).join(' ')).filter((s) => s.length > 30 && s.length < 500), claim, a.title);
+      const dated = datedSentences(body, claim, a.title);
       return { title: `Wikipedia: ${a.title}`, url: a.url, text: [opening, clip(dated.join(' … '), 1600)].filter(Boolean).join(' … ') };
     }
     return { title: `Wikipedia: ${a.title}`, url: a.url, text: [clip([...naming, opening, ...scored.filter((s) => !naming.includes(s))].join(' … '), naming.length ? 2400 : 1800), tables[k]].filter(Boolean).join('\n') };
@@ -234,6 +237,7 @@ Rules:
 - Verdicts: True (accurate), Mostly True (accurate apart from a minor detail), Mixed (parts true, parts false), Misleading (literally true but gives a false impression), Mostly False (contains a true element but is wrong on its main point), False (wrong), Unverified.
 - For a compound claim, every part must hold for True. When it joins separate facts ("X is A and B") and one of them is plainly wrong, the claim as a whole is False: say so first, give the correct fact for the wrong part, then say which part is right. Keep Mixed for a single point on which the evidence is itself divided.
 - A passage settles the claim, and is cited, when it implies the answer without using the claim's words: "the world's largest producer since 2007" settles which of two countries produced more in any later year.
+- When passages disagree on how many share a record, check each extra member against the claim's own threshold: someone with exactly 100 is not among those with "more than 100". A count the subject's own article states in the claim's terms stands unless a passage gives a figure that disproves it; then say that another article counts differently.
 - A round figure holds when the exact one rounds to it at the precision the claim uses: 99.98 supports "100", 8,848.86 supports "8,849". Say True and give the exact figure; do not mark a claim down for ordinary rounding unless it says "exactly".
 - For a claim that compares two things, give the measurement of each with its unit, each cited to the passage that states it, and say plainly which is greater and by roughly how much. When the units differ, also give both in the same unit. Never write "the passage" or "according to the passage": state the fact and cite it.
 - Give every figure in the units its passage states. Never convert a unit yourself or print a converted figure no passage gives; when the units differ, compare them in words ("several times higher").
