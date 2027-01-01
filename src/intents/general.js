@@ -6,8 +6,10 @@
 //     number contradicts it.
 // Anything weaker is answered Unverified. Every verdict quotes the sentence it rests on.
 import { clip } from '../http.js';
+import { parseCompanyClaim } from './companycheck.js';
 import { articleText, fitsRelease, misconceptions, search, titleFor, workTitles } from '../sources/wikipedia.js';
 
+const LEGAL_FORM = /^(?:inc(?:orporated)?|corp(?:oration)?|ltd|limited company|company|llc|limited liability company|plc|public limited company)\.?$/i;
 const STOP = new Set(('a an the and or but of in on at to for from by with as into onto over under about than then that this these those it its is are was were be been being am do does did has have had having will would shall should can could may might must not no never nor ' +
   'there here which who whom whose what when where why how all any some most more less very only just also even still such so if while because though although true false claim fact really actually ' +
   'one ones thing things people person someone everyone something everything i we you he she they them his her their our your').split(' '));
@@ -215,7 +217,7 @@ async function judgeGeneral(claim, unverified) {
   // the article the claim is about: its title words are in the claim
   const claimSet = new Set(c.terms);
   // "Mercury (planet)", "São Gonçalo, Rio de Janeiro": the subject is before the bracket or comma
-  const about = titles.filter((t) => {
+  const about = titles.filter((t) => !LEGAL_FORM.test(t)).filter((t) => {
     const tt = terms(t.replace(/\s*\(.*\)\s*$/, '').split(',')[0]);
     // a number in the title must be the claim's: "GPT-2" is not about GPT-3
     const ownNums = (t.match(/\d+/g) ?? []).every((n) => new RegExp(`(?<!\\d)${n}(?!\\d)`).test(claim));
@@ -247,5 +249,7 @@ async function judgeGeneral(claim, unverified) {
     const reasoning = `Wikipedia: ${used.map(say).join('; ')}.${c.negated ? ' The claim denies this.' : ''} Checked against English Wikipedia text as of today; Wikipedia is a tertiary source.`;
     return { claim, verdict, brief: clip(`${verdict}: Wikipedia, ${used[0][1].a.title}`, 80), answer: `${verdict}. ${reasoning}`, reasoning, sources: [...new Set(used.map(([, f]) => f.a.url))] };
   }
+  const firm = about.length ? null : parseCompanyClaim(claim);
+  if (firm) return unverified(`The claim is about a figure in the accounts of ${firm.company}, and English Wikipedia has no article on it. Only the company's annual report settles it, which was not read here, so it is not judged. This is not a finding about the claim.`, ['https://en.wikipedia.org/']);
   return unverified(`No Wikipedia article${about.length ? ` (looked at ${about.map((t) => `"${t}"`).join(', ')})` : ''} has a sentence that clearly states or contradicts the claim, so it is not judged.`, about.length ? about.map((t) => `https://en.wikipedia.org/wiki/${encodeURIComponent(t.replace(/ /g, '_'))}`) : ['https://en.wikipedia.org/']);
 }

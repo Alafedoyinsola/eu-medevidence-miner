@@ -32,3 +32,13 @@ test('without a contact address the SEC is never asked', async () => {
   try { assert.equal(await companyCheck('Was the goodwill of OceanFirst Financial Corp below $560 million at the end of 2022?'), null); assert.equal(asked, 0); }
   finally { globalThis.fetch = real; if (keep !== undefined) process.env.SEC_CONTACT = keep; }
 });
+
+test('a company with no article is not looked up under "Inc."', async () => {
+  const g = await import('../src/intents/general.js');
+  const real = globalThis.fetch;
+  globalThis.fetch = async (u) => new Response(JSON.stringify(/list=search/.test(String(u)) ? { query: { search: [{ title: 'Inc.' }] } } : /misconceptions/.test(decodeURIComponent(String(u))) ? { query: { pages: [{ title: 'List', extract: 'Sugar does not cause hyperactivity in children, as many controlled studies have shown.' }] } } : { query: { pages: [{ missing: true }] } }));
+  try {
+    const r = await g.generalCheck('At the end of 2017 the total assets at ACME BRAKE PARTS, INC came to $301 million.', (answer, sources) => ({ verdict: 'Unverified', answer, sources }));
+    assert.equal(r.verdict, 'Unverified'); assert.match(r.answer, /accounts of ACME BRAKE PARTS/); assert.ok(!r.sources.some((s) => /Inc/.test(s)));
+  } finally { globalThis.fetch = real; }
+});
