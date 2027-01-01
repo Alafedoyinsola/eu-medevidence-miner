@@ -63,6 +63,7 @@ async function fetchArticles(ids) {
       types: [art.PublicationTypeList?.PublicationType ?? []].flat().map(text),
       journal: text(cit.MedlineJournalInfo?.MedlineTA ?? art.Journal?.Title),
       authors: [art.AuthorList?.Author ?? []].flat().map((x) => text(x.LastName ?? x.CollectiveName)).filter(Boolean),
+      people: [art.AuthorList?.Author ?? []].flat().map((x) => (x.LastName ? [text(x.ForeName ?? x.Initials ?? ''), text(x.LastName)].filter(Boolean).join(' ') : text(x.CollectiveName))).filter(Boolean),
       doi: [art.ELocationID ?? []].flat().filter((x) => x?.['@EIdType'] === 'doi').map(text)[0]?.trim() ?? null,
       nct: [...new Set([...[art.DataBankList?.DataBank ?? []].flat().flatMap((b) => [b.AccessionNumberList?.AccessionNumber ?? []].flat().map(text)), ...(all.match(/\bNCT\d{8}\b/g) ?? [])].filter((x) => /^NCT\d{8}$/.test(x)))],
       abstract: all,

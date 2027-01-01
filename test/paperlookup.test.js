@@ -19,3 +19,13 @@ test('the design is read from the record, not from a mention of trials that are 
   assert.equal(designOf({ types: ['Meta-Analysis'], title: 'X', abstract: 'Randomized controlled trials were pooled.' }).randomised, null);
   assert.equal(designOf({ types: ['Journal Article'], title: 'X', abstract: 'A narrative.' }), null);
 });
+
+test('a question for the author is answered with the name, not a summary', async () => {
+  const { authorsAsked } = await import('../src/intents/paperlookup.js');
+  const a = { authors: ['Diaz', 'Van Loon'], people: ['Ana M Diaz', 'Peter Van Loon'] };
+  assert.match(authorsAsked('Who is the first author of this paper?', a), /^The first author is Ana M Diaz\. Authors, in order: Ana M Diaz, Peter Van Loon\.$/);
+  assert.match(authorsAsked('What author name is written before the bracketed identifiers in the first author entry?', a), /Ana M Diaz.*prints no identifiers in brackets/);
+  assert.match(authorsAsked('Who was the last author?', a), /^The last author is Peter Van Loon/);
+  assert.equal(authorsAsked('Was the study by Diaz randomised?', a), null);
+  assert.equal(authorsAsked('What did the authors conclude?', a), null);
+});
