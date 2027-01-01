@@ -26,6 +26,7 @@ import { statCheck } from './statcheck.js';
 import { companyCheck } from './companycheck.js';
 import { generalCheck } from './general.js';
 import { citationCheck } from './citation.js';
+import { rfcCheck } from './rfc.js';
 import { holderCheck } from './holdercheck.js';
 import { compared, llmRewrite, llmVerdict } from './llmverdict.js';
 import { llmEnabled, llmModel } from '../sources/llm.js';
@@ -95,7 +96,7 @@ async function rulesCheck(input) {
     return { ...unverified('This request asks to confirm fields of a US FDA label (such as generic name, route of administration, labeler, effective date and indication) but names no medicine, NDC or label set ID, and gives no values to compare. No FDA label can be identified from it, so nothing is confirmed or refuted. Name the product or its set ID to have each field checked against the label itself on DailyMed or openFDA.', ['https://dailymed.nlm.nih.gov/dailymed/', 'https://open.fda.gov/apis/drug/label/']), noRewrite: true };
   }
   // a citation (title with a DOI or PMID): each part compared with the paper's own record
-  const cit = await citationCheck(claim).catch(() => null);
+  const cit = (await rfcCheck(claim).catch(() => null)) ?? await citationCheck(claim).catch(() => null);
   if (cit) return cit;
   const euWords = /\b(eu|europe|european|ema)\b/i.test(claim);
   // a compound's formula, molar mass, CAS number: answered from its PubChem record

@@ -86,7 +86,7 @@ export function parseCitation(claim) {
   const published = /\b(?:published|appeared|authored|written)\b/i.test(rest);
   if (!((title && (doi || pmid || published)) || ((doi || pmid) && published) || (doi && pmid)) || FINDS.test(rest)) return null;
   const author = rest.match(/^\s*(\p{Lu}[\p{L}'’-]+(?:[ -]\p{Lu}[\p{L}'’-]+)?)(?:,?\s+(?:\p{Lu}\.?-?){1,3}(?=[\s,.:;(])|,?\s+et\s+al\b)/u)?.[1]
-    ?? rest.match(/\b(?:by|authors?)\s+(?:Dr\.?\s+)?(?:(?:\p{Lu}\.?\s?|\p{Lu}[\p{L}'’-]+\s+){0,2})(\p{Lu}[\p{L}'’-]+)/u)?.[1] ?? null;
+    ?? rest.match(/\b(?:by|authors?|(?:credited|attributed) to)\s+(?:Dr\.?\s+)?(?:(?:\p{Lu}\.?\s?|\p{Lu}[\p{L}'’-]+\s+){0,2})(\p{Lu}[\p{L}'’-]+)/u)?.[1] ?? null;
   const journal = rest.match(/\b(?:published|appeared|appears)\s+(?:online\s+|first\s+)?in\s+(?:the\s+journal\s+)?(\p{Lu}[^,.;()"]{2,80}?)(?=\s+(?:in|on|by|with|and has)\b|\s*(?:[,.;()"]|$))/u)?.[1].trim() ?? null;
   const year = rest.match(/\b(?:19|20)\d\d\b/)?.[0] ?? null;
   return { title, author, journal: journal && !/^(?:19|20)\d\d$/.test(journal) && !MONTHS.includes(journal.split(' ')[0]) ? journal : null, year, doi, pmid };
@@ -130,7 +130,9 @@ export async function citationCheck(claim) {
   if (!parts.length) return null;
   const bad = parts.filter((p) => !p.ok);
   const wrong = (p) => bad.some((b) => b.part === p);
-  const verdict = !bad.length ? 'True' : bad.length === parts.length || (wrong('title') && c.doi) ? 'False' : bad.length === 1 && (wrong('PMID') || wrong('year')) && parts.length > 2 ? 'Mostly True' : 'Mixed';
+  // asked as one yes-or-no question, every part has to hold
+  const asked = /^[^“"]{0,80}\b(?:is|are|was|were|does|did)\b[^]*\?\s*$/i.test(claim);
+  const verdict = !bad.length ? 'True' : asked || bad.length === parts.length || (wrong('title') && c.doi) ? 'False' : bad.length === 1 && (wrong('PMID') || wrong('year')) && parts.length > 2 ? 'Mostly True' : 'Mixed';
   const good = parts.filter((p) => p.ok).map((p) => p.part);
   const list = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a.at(-1)}` : a[0]);
   const first = firstDate(w);
