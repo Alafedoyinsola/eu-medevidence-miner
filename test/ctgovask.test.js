@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { findCondition } from '../src/parse.js';
 import { pick, sayTrials, trialsAsked } from '../src/intents/ctgovask.js';
 import { choose, comparesDesigns } from '../src/intents/designs.js';
 
@@ -61,4 +62,28 @@ test('a class of drugs is searched by its members, with one trial of each named 
   assert.deepEqual(drugsIn(list[2], drugs), ['lecanemab']);
   const { text } = sayTrials({ treatment: 'amyloid antibodies', condition: "Alzheimer's disease", phases: [], status: null, drugs, words: 1 }, { total: 4, trials: list });
   assert.match(text, /By drug, .*: 3 lecanemab, 1 donanemab\. Searching the words "amyloid antibodies" alone finds 1,/);
+});
+
+test('a ClinicalTrials.gov search naming a condition and no treatment is read as one', () => {
+  const a = trialsAsked('Search ClinicalTrials.gov for interventional trials in idiopathic pulmonary fibrosis.');
+  assert.deepEqual([a.treatment, a.condition, a.type], [null, 'idiopathic pulmonary fibrosis', 'interventional']);
+  const b = trialsAsked('Find recruiting phase 3 trials for cystic acne on ClinicalTrials.gov');
+  assert.deepEqual([b.condition, b.phases, b.status], ['cystic acne', [3], 'recruiting']);
+  assert.equal(trialsAsked('ClinicalTrials.gov studies in adults with gout').condition, 'gout');
+  // without the register's name, or with a treatment, nothing changes
+  assert.equal(trialsAsked('Interventional trials in gout'), null);
+  assert.equal(trialsAsked('Look up ClinicalTrials.gov trials testing CAR-T therapies in multiple myeloma').treatment, 'CAR-T');
+});
+
+test('the answer for a condition alone speaks of no treatment searched', () => {
+  const t = (id, given) => ({ id, title: 'Gout study', status: 'completed', phase: 'phase 3', type: 'interventional', n: 100, sponsor: 'S', given, results: false });
+  const { text } = sayTrials({ treatment: null, condition: 'gout', phases: [], status: null, type: 'interventional' }, { total: 2, trials: [t('NCT1', ['Colchicine', 'Placebo']), t('NCT2', ['colchicine'])] });
+  assert.match(text, /lists 2 interventional studies in "gout"/);
+  assert.match(text, /Most often tested[^\n]*colchicine \(2\)\./);
+  assert.doesNotMatch(text, /null|the treatment was searched/);
+});
+
+test('a condition after "for interventional trials in" is found', () => {
+  assert.equal(findCondition('Search for interventional trials in idiopathic pulmonary fibrosis.'), 'idiopathic pulmonary fibrosis');
+  assert.equal(findCondition('Phase III trials for psoriasis in Germany'), 'psoriasis');
 });

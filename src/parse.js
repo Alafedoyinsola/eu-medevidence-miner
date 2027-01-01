@@ -86,6 +86,14 @@ const FILLER = new RegExp(
 
 /** The condition or intervention the question is about. */
 export function findCondition(text) {
+  const first = conditionIn(text);
+  if (first) return first;
+  // "search X for interventional trials in asthma": the words after "for" were all filler, so the next phrase is read
+  const rest = String(text).match(/\b(?:trials?|studies)\s+((?:in|for|on|of)\s+.+)$/i);
+  return rest ? conditionIn(rest[1]) : first;
+}
+
+function conditionIn(text) {
   let t = ` ${text} `;
   // the words after "for/on/of/in patients with/treating" are usually the condition
   const m = t.match(/\b(?:for|on|of|treating|in (?:patients|people|adults|children) with|with)\s+(.+?)(?=\s+(?:in|across|within|at|from|since|during|by)\s|[,.;?]|$)/i);
