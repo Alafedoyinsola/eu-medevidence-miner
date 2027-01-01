@@ -269,7 +269,13 @@ export async function factCheck(input) {
 
 /** A verdict from one Wikipedia sentence that shares the claim's words: too thin for a comparison, or when only most words agree. */
 export const isThin = (r) => r.verdict !== 'Unverified' && (r.sources ?? []).length > 0 && r.sources.every((u) => /en\.wikipedia\.org/.test(u)) && !/common misconceptions/i.test(`${r.brief} ${r.reasoning}`)
-  && (/^Mostly /.test(r.verdict) || compared(r.claim).length > 0);
+  && (/^Mostly /.test(r.verdict) || compared(r.claim).length > 0 || offSubject(r));
+/** "False" because a sentence in some article has other names than the claim, when that article is not on a thing the claim names. */
+function offSubject(r) {
+  const title = r.verdict === 'False' && String(r.reasoning).match(/"([^"]+)" gives .{1,120}? where the claim has /)?.[1];
+  const plain = (s) => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+  return Boolean(title) && !plain(r.claim).includes(plain(title.replace(/\s*\(.*\)$/, '')));
+}
 
 async function decide(input) {
   const { noRewrite, ...r } = await rulesCheck(input);

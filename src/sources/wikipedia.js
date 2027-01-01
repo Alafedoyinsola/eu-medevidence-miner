@@ -29,12 +29,16 @@ export async function steady(ask, waits = [400, 1200]) {
 /** A search still refused after that finds nothing this once, and is tried afresh for the next question. */
 const thisOnce = (err) => { if (!err.busy) throw err; console.error(`search passed over: ${err.message}`); return []; };
 
+/** Without the articles on a subject's use in fiction, unless the query is about that: "Fictional planets of the Solar System" says nothing of real ones. */
+export const factual = (query, titles) => (/\b(?:fiction\w*|novels?|films?|movies?|comics?|popular culture|characters?|series|story|stories)\b/i.test(query) ? titles
+  : titles.filter((t) => !/^(?:lists? of )?fictional\b|\bin (?:science )?fiction$|\bin popular culture$/i.test(t)));
+
 /** Titles of the best-matching articles for a free-text query. */
 export async function search(query, limit = 3) {
   return cached(`wks|${limit}|${query}`, 12 * 3600_000, async () => {
     const r = await steady(() => getJson('Wikipedia', `${API}?action=query&list=search&format=json&formatversion=2&srlimit=${limit}&srsearch=${encodeURIComponent(query)}`));
     return (r.query?.search ?? []).map((s) => s.title);
-  }).catch(thisOnce);
+  }).then((found) => factual(query, found)).catch(thisOnce);
 }
 
 /**

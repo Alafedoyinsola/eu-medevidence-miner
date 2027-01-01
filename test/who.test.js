@@ -87,3 +87,14 @@ test('a comparison is not settled by one sentence that shares its words', async 
   assert.ok(!isThin({ claim: 'Goldfish have a three-second memory.', verdict: 'Mostly False', brief: 'False: Wikipedia, common misconceptions', reasoning: 'x', sources: w }));
   assert.ok(!isThin({ claim: 'Peru was higher than Chile.', verdict: 'True', reasoning: 'x', sources: ['https://data.worldbank.org/x'] }));
 });
+
+test('a False from an article on something the claim does not name is read again', async () => {
+  const { isThin } = await import('../src/intents/factcheck.js');
+  const { factual } = await import('../src/sources/wikipedia.js');
+  const w = ['https://en.wikipedia.org/wiki/X'];
+  const r = (claim, title) => ({ claim, verdict: 'False', brief: 'False', reasoning: `Wikipedia: "${title}" gives mercury where the claim has solar, sun (lead): "..."`, sources: w });
+  assert.ok(isThin(r('All planets in the Solar System orbit the Sun.', 'Fictional planets of the Solar System')));
+  assert.ok(!isThin(r('The Eiffel Tower is in Berlin.', 'Eiffel Tower')));
+  assert.deepEqual(factual('planets orbit the Sun', ['Planet', 'Fictional planets of the Solar System', 'Mars in fiction']), ['Planet']);
+  assert.equal(factual('Mars in science fiction', ['Mars in fiction']).length, 1);
+});
