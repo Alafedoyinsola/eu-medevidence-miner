@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { chat, llmEnabled } from '../src/sources/llm.js';
-import { ended, parseReply } from '../src/intents/llmverdict.js';
+import { finalSentences, universal, universalSearches, ended, parseReply } from '../src/intents/llmverdict.js';
 
 test('a model reply becomes a verdict only when it is well formed', () => {
   const r = parseReply('<think>hmm</think>```json\n{"verdict":"false","basis":"evidence","reasoning":"The claim is false: it opened in 1973 [1].","cited":[1]}\n```');
@@ -225,4 +225,19 @@ test('an unreadable verdict is asked for again, and twice unreadable is an error
   let n = 0;
   assert.equal((await readable(async () => (++n === 1 ? 'I think so' : good))).reply.verdict, 'True'); assert.equal(n, 2);
   await assert.rejects(readable(async () => ''), /unreadable/);
+});
+
+test('a claim on every member of a group also searches its subject, and a payment the opposite word', () => {
+  const c = 'Every cryptocurrency payment can be reversed within 24 hours if the payer reports it.';
+  assert.equal(universal(c).subject, 'cryptocurrency payment');
+  assert.deepEqual(universalSearches(c), ['cryptocurrency payment irreversible', 'cryptocurrency payment']);
+  assert.deepEqual(universalSearches('All planets have moons'), ['planets']);
+  assert.deepEqual(universalSearches('Canberra is the capital of Australia'), []);
+  assert.equal(universal('No one can hear sound in space'), null);
+});
+
+test('a claim that a payment can be reversed gets the sentences that say it cannot', () => {
+  const list = ['Coins are kept in wallets.', 'It lacks protection against fraud, such as chargebacks.', 'Transactions are normally irreversible once confirmed.'];
+  assert.deepEqual(finalSentences('Every cryptocurrency payment can be reversed within 24 hours.', list), [list[2], list[1]]);
+  assert.deepEqual(finalSentences('Every reaction can be reversed', list), []);
 });

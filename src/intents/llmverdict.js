@@ -29,6 +29,7 @@ const DIMENSIONS = [
   [/\b(?:ships?|vessels?|boats?|barges?)\b/i, ['shipping', 'vessels', 'barge', 'navigation', 'port']],
   [/\b(?:production|output|yields?|produc(?:ed|es|ing))\b/i, ['produced', 'production', 'yielded', 'output', 'ounces', 'tonnes', 'tons', 'barrels']],
   [/\b(?:hot(?:ter|test)?|cold(?:er|est)?|warm(?:er|est)?|cool(?:er|est)?|temperatures?)\b/i, ['temperature', 'temperatures', 'celsius', 'kelvin', 'fahrenheit', 'degrees', 'hot', 'surface']],
+  [/\b(?:revers(?:ed|ible|al)|undone|refund(?:ed|able)?|charged? ?back|clawed back)\b/i, ['irreversible', 'irrevocable', 'chargeback', 'chargebacks', 'final']],
   [/\b(?:heavier|lighter|heaviest|weighs|weight)\b/i, ['weight', 'weighs', 'tonnes', 'tons', 'mass']],
 ];
 
@@ -152,6 +153,27 @@ export function currencyClaim(claim) {
   return country ? { money, country } : null;
 }
 
+const UNIVERSAL = /^\s*(?:every(?: single)?|all(?: of)?(?: the)?|each|any|no)\s+(.{3,50}?)\s+(?:can(?:not|'t)?|could|will|would|must|may|is|are|was|were|has|have|had|do(?:es)?|did|lays?|lives?|contains?|needs?|requires?|comes?|causes?|makes?|gives?|produces?|uses?)\b(.*)$/i;
+/** For "Every cryptocurrency payment can be reversed ...": { subject, rest }, as one exception settles it; else null. */
+export function universal(claim) {
+  const m = String(claim).match(UNIVERSAL);
+  return m && !/^(?:one|body|thing)\b/i.test(m[1]) ? { subject: m[1].trim(), rest: m[2] } : null;
+}
+const PAID = /\b(?:payments?|transactions?|transfers?|purchases?|deposits?|withdrawals?)\b/i;
+/** Searches that reach what disproves such a claim: its subject alone, and its subject in the opposite words. */
+export function universalSearches(claim) {
+  const u = universal(claim);
+  if (!u) return [];
+  const undone = PAID.test(u.subject) && /\b(?:revers|undone|refund|charged? ?back|cancel)/i.test(u.rest);
+  return [...(undone ? [`${u.subject} irreversible`] : []), u.subject];
+}
+
+// whether a payment can be taken back is told in these words, which the claim does not use
+const FINAL = /\b(?:irreversibl[ey]|irrevocabl[ey]|non-?reversible|chargebacks?|cannot be (?:reversed|undone|refunded))\b/i;
+const BACK = /\b(?:revers(?:ed|ible|al)|undone|refund(?:ed|able)?|charged? ?back|clawed back)\b/i;
+/** For a claim that a payment can be reversed: the sentences on whether it can. */
+export const finalSentences = (claim, list, max = 2) => (PAID.test(claim) && BACK.test(claim) ? list.filter((s) => FINAL.test(s)).sort((a, b) => /irrev/i.test(b) - /irrev/i.test(a)).slice(0, max) : []);
+
 /** An article's sentences past its clipped opening, with those the clip cut off: the one that settles a claim is often there. */
 export const pastOpening = (paras, opening) => [...sentences(paras.slice(0, 2).join(' ')).filter((s) => !opening.includes(s)), ...sentences(paras.slice(2).join(' '))];
 
@@ -195,6 +217,11 @@ export async function wikipediaEvidence(claim, { query, lead = [], name = null, 
     const own = (await Promise.all(pair.map((t) => titleFor(t).catch(() => null)))).filter(Boolean);
     titles.splice(0, titles.length, ...[...new Set([...own, ...titles])].slice(0, 4));
   }
+  const wide = query || works.length || paid || goods.length || pair.length || named.some(Boolean) ? [] : universalSearches(claim);
+  if (wide.length) {
+    const own = (await Promise.all(wide.map((s) => search(s, 2).catch(() => [])))).flat();
+    titles.splice(0, titles.length, ...[...new Set([...own, ...titles])].slice(0, 6));
+  }
   const main = meaning ? await titleFor(matterOf(claim)).catch(() => null) : null;
   if (main) titles.splice(0, titles.length, ...[...new Set([main, ...titles])].slice(0, 4));
   const arts = (await Promise.all(titles.map((t) => articleText(t).catch(() => null)))).filter((a) => a && !/\bmay (?:also )?refer to:/i.test(a.text.slice(0, 250)) && (query || fitsRelease(claim, a.title, a.text)));
@@ -219,7 +246,7 @@ export async function wikipediaEvidence(claim, { query, lead = [], name = null, 
     // sentences that name the very thing asked about come first
     const naming = name ? sentences(paras.join(' ')).filter((s) => s.length < 600 && s.toLowerCase().includes(name.toLowerCase())).slice(0, 2) : [];
     const body = pastOpening(paras, opening).filter((s) => s.length > 30 && s.length < 500);
-    const heat = !query && HEAT.test(claim) ? heatSentences(body, a.title) : [];
+    const heat = query ? [] : [...(HEAT.test(claim) ? heatSentences(body, a.title) : []), ...finalSentences(claim, body)];
     const scored = [...heat, ...closest(body, claim, a.title, extra).filter((s) => !heat.includes(s))].slice(0, 5);
     if (query && asksWhen(claim) && words(a.title.replace(/\s*\(.*\)$/, '')).every((w) => said.includes(` ${w} `))) {
       const dated = datedSentences(body, claim, a.title);
@@ -238,6 +265,7 @@ Rules:
 - For a compound claim, every part must hold for True. When it joins separate facts ("X is A and B") and one of them is plainly wrong, the claim as a whole is False: say so first, give the correct fact for the wrong part, then say which part is right. Keep Mixed for a single point on which the evidence is itself divided.
 - A passage settles the claim, and is cited, when it implies the answer without using the claim's words: "the world's largest producer since 2007" settles which of two countries produced more in any later year.
 - When passages disagree on how many share a record, check each extra member against the claim's own threshold: someone with exactly 100 is not among those with "more than 100". A count the subject's own article states in the claim's terms stands unless a passage gives a figure that disproves it; then say that another article counts differently.
+- A claim about every, all, any or no member of a group is settled by one clear exception: if a passage, or certain general knowledge, shows that the thing normally does not hold or fails in well-known cases, the verdict is False, not Unverified and not Mixed. Name the exception, and say in which cases the claim does hold when a passage tells you.
 - A round figure holds when the exact one rounds to it at the precision the claim uses: 99.98 supports "100", 8,848.86 supports "8,849". Say True and give the exact figure; do not mark a claim down for ordinary rounding unless it says "exactly".
 - For a claim that compares two things, give the measurement of each with its unit, each cited to the passage that states it, and say plainly which is greater and by roughly how much. When the units differ, also give both in the same unit. Never write "the passage" or "according to the passage": state the fact and cite it.
 - Give every figure in the units its passage states. Never convert a unit yourself or print a converted figure no passage gives; when the units differ, compare them in words ("several times higher").
