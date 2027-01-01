@@ -328,6 +328,23 @@ export function settle(first, second) {
  * The model's verdict on `claim`, or null (no evidence, no usable reply, the model failing): the
  * caller then keeps its own answer. `prior` is the rule-based Unverified answer, passed on as context.
  */
+const COUNTED = /\bone of (?:(?:only|just|the|exactly|a mere)\s+)*(two|three|four|five|six|seven|eight|nine|ten|\d{1,3})\b/i;
+/**
+ * "One of four bowlers ...": which passages give that count in a sentence on the same thing, and which another.
+ * When most agree with the claim, one article that counts differently does not make the claim false.
+ */
+export function countNote(claim, ev) {
+  const n = String(claim).match(COUNTED)?.[1]?.toLowerCase();
+  if (!n) return '';
+  const same = [], other = [];
+  ev.forEach((e, i) => {
+    const said = sentences(e.text.replace(/ … /g, ' ')).filter((s) => COUNTED.test(s) && shared(claim, s) >= 0.5).map((s) => s.match(COUNTED)[1].toLowerCase());
+    if (said.includes(n)) same.push(i + 1); else if (said.length) other.push({ k: i + 1, m: said[0] });
+  });
+  if (same.length < 2 || same.length <= other.length) return '';
+  return `\n\nCount check by this service: passages ${same.map((k) => `[${k}]`).join(' and ')} give the count as ${n}, as the claim does${other.length ? `; ${other.map((o) => `[${o.k}] says ${o.m}`).join(', ')}. The count is settled by the passages that agree: do not call the claim false over the odd one out, but say that it counts differently` : ''}.`;
+}
+
 export async function llmVerdict(claim, prior) {
   return cached(`llm|${claim}`, 6 * 3600_000, async () => {
     const [figures, tax, wiki, myths] = await Promise.all([whoFigures(claim).catch(() => []), irsEvidence(claim).catch((err) => { console.error('IRS page not read:', err.message); return []; }), wikipediaEvidence(claim).catch(() => []), misconceptions().then((l) => nearMyths(claim, l)).catch(() => [])]);
@@ -337,7 +354,7 @@ export async function llmVerdict(claim, prior) {
     if (prior?.reasoning && !/could not be read/i.test(prior.reasoning)) {
       ev.push({ title: 'Checks of official registers and PubMed by this service', url: prior.sources?.[0], text: clip(prior.reasoning, 900) });
     }
-    const user = `Claim: ${claim}\n\nEvidence:\n${ev.length ? ev.map((e, i) => `[${i + 1}] ${e.title}\n${e.text}`).join('\n\n') : '(none found)'}${rankings(claim, ev)}`;
+    const user = `Claim: ${claim}\n\nEvidence:\n${ev.length ? ev.map((e, i) => `[${i + 1}] ${e.title}\n${e.text}`).join('\n\n') : '(none found)'}${rankings(claim, ev)}${countNote(claim, ev)}`;
     const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }];
     const text = await chat(messages);
     let reply = parseReply(text);

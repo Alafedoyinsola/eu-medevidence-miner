@@ -190,3 +190,15 @@ test('where a thing is found: the article on the thing leads', async () => {
   assert.equal(placedThing('Where is the pituitary gland located?'), 'pituitary gland');
   for (const q of ['Where can I find information on visas?', 'Where was he found?', 'Where was gold first found in California?', 'What is DNA?']) assert.equal(placedThing(q), null, q);
 });
+
+test('a count most passages share is not overturned by one that counts differently', async () => {
+  const { countNote } = await import('../src/intents/llmverdict.js');
+  const claim = 'Ann Example is one of four Test bowlers that made their debut after the age of 30 to take more than 100 Test wickets.';
+  const say = (n) => ({ title: 'x', url: 'u', text: `She was a bowler. … She is one of only ${n} Test bowlers who made their debut after the age of thirty to take more than 100 wickets.` });
+  const note = countNote(claim, [say('four'), say('five'), say('four')]);
+  assert.match(note, /\[1\] and \[3\] give the count as four/); assert.match(note, /\[2\] says five/);
+  // no majority for the claim, or no count in it: nothing is said
+  assert.equal(countNote(claim, [say('five'), say('four')]), '');
+  assert.equal(countNote(claim, [say('five'), say('five')]), '');
+  assert.equal(countNote('Ann Example was a bowler.', [say('four'), say('four')]), '');
+});
