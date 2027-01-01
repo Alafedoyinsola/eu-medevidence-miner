@@ -185,9 +185,11 @@ test('sentences the clip cut from an article\'s opening can still settle a claim
 });
 
 test('where a thing is found: the article on the thing leads', async () => {
-  const { placedThing } = await import('../src/intents/background.js');
+  const { placedThing, selfPlaced } = await import('../src/intents/background.js');
   assert.equal(placedThing('Where can you find dna in the body?'), 'dna');
   assert.equal(placedThing('Where is the pituitary gland located?'), 'pituitary gland');
+  assert.ok(selfPlaced('Where can you find dna in the body?')); assert.ok(selfPlaced('Where is Machu Picchu located?'));
+  assert.ok(!selfPlaced('Where is gold found in California?')); assert.ok(!selfPlaced('What is DNA?'));
   for (const q of ['Where can I find information on visas?', 'Where was he found?', 'Where was gold first found in California?', 'What is DNA?']) assert.equal(placedThing(q), null, q);
 });
 

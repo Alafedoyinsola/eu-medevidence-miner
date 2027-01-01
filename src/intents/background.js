@@ -246,6 +246,9 @@ export function placedThing(q) {
   return t && t.split(/\s+/).length <= 4 && !/\b(?:first|last|ever|originally)$/i.test(t) && !/^(?:it|they|them|this|that|these|those|he|she|information|out|more)\b/i.test(t) ? t : null;
 }
 
+/** Does the article on the thing itself answer on its own? Not when a place is named: "gold" alone does not say where it is found in California. */
+export const selfPlaced = (q) => Boolean(placedThing(q)) && !/\s(?:in|on|inside|within)\s+(?!(?:(?:the|a|your|our)\s+)?(?:human\s+|living\s+)?(?:body|cells?)\b)\S/i.test(q);
+
 /** The articles such a question needs: on what it names, and those that join that name to the rest of what is asked. */
 async function neededTitles(question) {
   const held = heldRecords(question);
@@ -308,6 +311,8 @@ async function passages(asked, unread, given = []) {
     names.length ? wikipediaEvidence(names[0], { query: names[0] }).then((all) => all.filter((e) => low(e.title) === `wikipedia: ${low(names[0])}`)).catch(() => []) : [],
     wikipediaEvidence(question, { query: keyWords(question), lead, name: lead.length ? held?.subject ?? nameIn(question) : null, meaning: wantsMeaning(question) }).catch((err) => { console.error(`Wikipedia failed: ${err.message}`); unread.push('Wikipedia'); return []; }),
   ]);
+  // pages that only share the words (a murder case, for DNA and body) have no part in the answer
+  if (lead.length && !held && selfPlaced(question) && wiki.length) return wiki.slice(0, 1);
   if (figures.length) return [...figures, ...wiki.filter((e) => !/^Wikipedia: World Health Organization$/.test(e.title)).slice(0, 3), ...given.slice(0, 2)];
   // the archive's own papers lead; the wider search adds at most three beside them
   const papers = crypto.length ? interleave([...crypto, ...found.slice(0, 3)], []) : given.length ? interleave(given, found).slice(0, 5) : found;
