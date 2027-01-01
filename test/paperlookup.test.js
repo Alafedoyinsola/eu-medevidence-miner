@@ -29,3 +29,10 @@ test('a question for the author is answered with the name, not a summary', async
   assert.equal(authorsAsked('Was the study by Diaz randomised?', a), null);
   assert.equal(authorsAsked('What did the authors conclude?', a), null);
 });
+
+test('a paper found by title without a DOI is still read, by its PMID', async () => {
+  const { idOf } = await import('../src/intents/citation.js');
+  assert.deepEqual(idOf({ doi: null, pmid: '15054254' }), { pmid: '15054254' });
+  assert.deepEqual(idOf({ doi: '10.1/x', pmid: '1' }), { doi: '10.1/x' });
+  assert.equal(idOf(null), null);
+});

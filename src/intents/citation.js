@@ -43,7 +43,7 @@ async function pubmedByTitle(title) {
     ?? fromPubmed(hit);
 }
 
-const fromPubmed = (a) => ({ doi: a.doi, title: a.title.replace(/\.$/, ''), subtitle: '', journal: a.journal, short: a.journal, authors: a.authors.map((family) => ({ family, given: '' })), date: a.year, online: null, print: null, volume: null, issue: null, page: null, type: 'journal-article', publisher: '', via: 'PubMed' });
+const fromPubmed = (a) => ({ doi: a.doi, pmid: a.pmid, title: a.title.replace(/\.$/, ''), subtitle: '', journal: a.journal, short: a.journal, authors: a.authors.map((family) => ({ family, given: '' })), date: a.year, online: null, print: null, volume: null, issue: null, page: null, type: 'journal-article', publisher: '', via: 'PubMed' });
 
 /** The work with this DOI: Crossref's record, or PubMed's when Crossref is busy. Null only when Crossref holds none. */
 async function workByDoi(doi) {
@@ -70,10 +70,12 @@ export async function citationAnswer(question) {
   return { answer: text, brief: clip(`${w.journal || w.publisher}, ${first?.slice(0, 4) ?? 'n.d.'}`, 80), source_count: sources.length, sources, parsed: { paper: w.doi }, as_of: new Date().toISOString().slice(0, 10), ctis: null, isrctn: null };
 }
 
-/** The DOI of a paper whose full title the question quotes, for a question on what it found. */
-export async function doiOfQuoted(question) {
+/** What names a work in PubMed: its DOI, or its PMID when the record holds no DOI (many older papers). */
+export const idOf = (w) => (w?.doi ? { doi: w.doi } : w?.pmid ? { pmid: w.pmid } : null);
+/** The paper whose full title the question quotes, for a question on what it found or who wrote it. */
+export async function quotedPaper(question) {
   const t = quotedTitle(question, 6);
-  return t ? (await workByTitle(t))?.doi ?? null : null;
+  return t ? idOf(await workByTitle(t)) : null;
 }
 
 /** What a citation states: title, author, journal, year, DOI, PMID. Null when the claim is not a citation. */

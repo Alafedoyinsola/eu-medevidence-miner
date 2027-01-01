@@ -17,7 +17,7 @@ import { EUCT_QUESTION, euctAnswer } from './euctlookup.js';
 import { EUDRACT_RE, eudractAnswer } from './eudractlookup.js';
 import { asksForEvidence, asksForFigures, broadHealthSubject, describeLiterature, healthQuestion, literature, onSubject, summarise, topicOf } from './literature.js';
 import { chat, llmEnabled, llmModel } from '../sources/llm.js';
-import { citationAnswer, doiOfQuoted } from './citation.js';
+import { citationAnswer, quotedPaper } from './citation.js';
 import { namedPaper, paperAnswer } from './paperlookup.js';
 import { backgroundAnswer } from './background.js';
 import { geneAnswer } from './genelookup.js';
@@ -91,8 +91,8 @@ async function runResearch(input) {
   const cite = await citationAnswer(question).catch(() => null);
   if (cite) return cite;
   // one paper named by its quoted title:
-  const quoted = namedPaper(question)?.pmid || namedPaper(question)?.doi ? null : await doiOfQuoted(question).catch(() => null);
-  const titled = quoted ? await paperAnswer(question, llmEnabled() ? chat : null, { doi: quoted }).catch(() => null) : null;
+  const quoted = namedPaper(question)?.pmid || namedPaper(question)?.doi ? null : await quotedPaper(question).catch(() => null);
+  const titled = quoted ? await paperAnswer(question, llmEnabled() ? chat : null, quoted).catch(() => null) : null;
   if (titled) return titled;
   // one paper named by author, PMID or DOI: answered from its own record
   const paper = await paperAnswer(question, llmEnabled() ? chat : null).catch(() => null);
