@@ -244,8 +244,13 @@ Reply with JSON only, no other text:
 {"verdict": "...", "basis": "evidence" or "general knowledge", "reasoning": "two or three sentences: first state plainly whether the claim is true or false and the correct fact, then the supporting text with its citation, including the figure, date or name in the evidence that settles it when there is one", "cited": [numbers]}`;
 
 /** Parse the model's reply; null when it is not a usable verdict. */
+/** The model's own citation marks ("【1†L1-L4】") as the plain "[1]" it was asked for. */
+export const plainCites = (s) => String(s).replace(/\s*【\s*(\d+)[^】]*】/g, ' [$1]').replace(/\s*【[^】]*】/g, '');
+/** A last sentence left without its full stop, before or after its citations. */
+export const ended = (s) => (/[.!?]["”')]*\s*(?:\[[^\]]*\]\s*)*$/.test(s) ? s : `${s.trimEnd()}.`);
+
 export function parseReply(text) {
-  const body = String(text).replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '');
+  const body = plainCites(text).replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '');
   const m = body.match(/\{[\s\S]*\}/);
   if (!m) return null;
   let j;
@@ -280,7 +285,7 @@ export function agreesWith(verdict, text) {
 export async function llmRewrite(claim, result) {
   return cached(`llmrw|${claim}|${result.verdict}`, 6 * 3600_000, async () => {
     const user = `Claim: ${claim}\nVerdict: ${result.verdict}\nRecord from the check: ${clip(result.reasoning, 1400)}`;
-    const text = String(await chat([{ role: 'system', content: REWRITE }, { role: 'user', content: user }], { maxTokens: 1500 }))
+    const text = plainCites(await chat([{ role: 'system', content: REWRITE }, { role: 'user', content: user }], { maxTokens: 1500 }))
       .replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '');
     const m = text.match(/\{[\s\S]*\}/);
     let reasoning;
@@ -346,6 +351,6 @@ export async function llmVerdict(claim, prior) {
       : ` Verdict written by a language model (${llmModel()}) from the cited text, which this service fetched itself.`;
     // citations refer to the numbered passages; name them so the reasoning reads on its own
     const named = splitCites(withoutAbsence(claim, reply.reasoning)).replace(/\[(\d+)\]/g, (s, n) => (ev[n - 1] ? `[${ev[n - 1].title}]` : ''));
-    return { verdict: reply.verdict, reasoning: `${named}${note}`, sources };
+    return { verdict: reply.verdict, reasoning: `${ended(named)}${note}`, sources };
   });
 }

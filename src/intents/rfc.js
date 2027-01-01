@@ -52,7 +52,7 @@ export function compareRfc(c, r) {
   if (c.status && r.status) { const was = r.pub_status && r.pub_status !== r.status ? r.pub_status : null; add('status', [r.status, was].includes(c.status), `its status is ${r.status}${was ? ` (${was} when published)` : ''}`); }
   for (const x of c.relations) {
     const held = r[x.how.replace(' ', '_')];
-    if (Array.isArray(held)) add(x.how, held.some((h) => h.replace(/^RFC0*/, '') === String(Number(x.id))), `the record lists ${held.length ? held.join(', ').replace(/RFC(?=\d)/g, 'RFC ') : 'nothing'} under "${x.how}"`);
+    if (Array.isArray(held)) add(`"${x.how}" entry`, held.some((h) => h.replace(/^RFC0*/, '') === String(Number(x.id))), `the record lists ${held.length ? held.join(', ').replace(/RFC(?=\d)/g, 'RFC ') : 'nothing'} under "${x.how}"`);
   }
   return out;
 }

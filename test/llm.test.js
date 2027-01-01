@@ -2,13 +2,16 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { chat, llmEnabled } from '../src/sources/llm.js';
-import { parseReply } from '../src/intents/llmverdict.js';
+import { ended, parseReply } from '../src/intents/llmverdict.js';
 
 test('a model reply becomes a verdict only when it is well formed', () => {
   const r = parseReply('<think>hmm</think>```json\n{"verdict":"false","basis":"evidence","reasoning":"The claim is false: it opened in 1973 [1].","cited":[1]}\n```');
   assert.deepEqual(r, { verdict: 'False', reasoning: 'The claim is false: it opened in 1973 [1].', cited: [1], general: false });
   assert.equal(parseReply('{"verdict":"Probably","reasoning":"Something long enough"}'), null); // not a verdict
   assert.equal(parseReply('The claim is true.'), null); // no JSON
+  assert.match(parseReply('{"verdict":"True","reasoning":"Water carries sound faster【1†L1-L4】【3†L4】","cited":[1,3]}').reasoning, /faster \[1\] \[3\]$/);
+  assert.equal(ended('It is faster [Speed of sound]'), 'It is faster [Speed of sound].');
+  assert.equal(ended('It is faster. [Speed of sound]'), 'It is faster. [Speed of sound]');
   assert.equal(parseReply('{"verdict":"True","reasoning":""}'), null); // no reasoning
   assert.equal(parseReply('{"verdict":"True","basis":"general knowledge","reasoning":"Widely documented."}').general, true);
 });
