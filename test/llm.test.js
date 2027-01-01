@@ -207,3 +207,14 @@ test('a count most passages share is not overturned by one that counts different
   assert.equal(countNote(claim, [say('five'), say('five')]), '');
   assert.equal(countNote('Ann Example was a bowler.', [say('four'), say('four')]), '');
 });
+
+test('a "too busy" reply is asked again, and is never taken for "nothing found"', async () => {
+  const { steady } = await import('../src/sources/wikipedia.js');
+  const busy = { error: { code: 'cirrussearch-too-busy-error' } }, good = { query: { search: [{ title: 'Canberra' }] } };
+  let n = 0;
+  assert.equal(await steady(async () => (++n < 3 ? busy : good), [1, 1]), good); assert.equal(n, 3);
+  await assert.rejects(steady(async () => busy, [1, 1]), /too-busy/);
+  // any other reply, a missing page included, is handed on as it is
+  const missing = { error: { code: 'missingtitle' } };
+  assert.equal(await steady(async () => missing, [1]), missing);
+});

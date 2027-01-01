@@ -14,12 +14,27 @@ export const MYTH_PAGES = [
 
 export const pageUrl = (title) => `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`;
 
+/**
+ * Wikipedia says "too busy" in a reply that otherwise looks like a good one. Read as "nothing found" it
+ * would be kept for hours, so it is asked again, and then thrown: a thrown answer is never kept.
+ */
+export async function steady(ask, waits = [400, 1200]) {
+  for (let i = 0; ; i++) {
+    const r = await ask();
+    if (!/busy|ratelimit|maxlag|readonly|internal_api_error|timeout/i.test(r?.error?.code ?? '')) return r;
+    if (i >= waits.length) throw Object.assign(new Error(`Wikipedia: ${r.error.code}`), { upstream: true, busy: true });
+    await new Promise((go) => setTimeout(go, waits[i]));
+  }
+}
+/** A search still refused after that finds nothing this once, and is tried afresh for the next question. */
+const thisOnce = (err) => { if (!err.busy) throw err; console.error(`search passed over: ${err.message}`); return []; };
+
 /** Titles of the best-matching articles for a free-text query. */
 export async function search(query, limit = 3) {
   return cached(`wks|${limit}|${query}`, 12 * 3600_000, async () => {
-    const r = await getJson('Wikipedia', `${API}?action=query&list=search&format=json&formatversion=2&srlimit=${limit}&srsearch=${encodeURIComponent(query)}`);
+    const r = await steady(() => getJson('Wikipedia', `${API}?action=query&list=search&format=json&formatversion=2&srlimit=${limit}&srsearch=${encodeURIComponent(query)}`));
     return (r.query?.search ?? []).map((s) => s.title);
-  });
+  }).catch(thisOnce);
 }
 
 /**
@@ -31,7 +46,7 @@ export async function titleFor(name) {
   const tries = [...new Set([name, name.replace(/^the\s+/i, '')])].filter((t) => t.length > 1);
   for (const t of tries) {
     const hit = await cached(`wkx|${t}`, 24 * 3600_000, async () => {
-      const r = await getJson('Wikipedia', `${API}?action=query&prop=pageprops&ppprop=disambiguation&redirects=1&format=json&formatversion=2&titles=${encodeURIComponent(t)}`);
+      const r = await steady(() => getJson('Wikipedia', `${API}?action=query&prop=pageprops&ppprop=disambiguation&redirects=1&format=json&formatversion=2&titles=${encodeURIComponent(t)}`));
       const p = r.query?.pages?.[0];
       return p && !p.missing && !p.invalid && !p.pageprops ? p.title : null;
     }).catch(() => null);
@@ -74,7 +89,7 @@ export function fitsRelease(claim, title, text) {
 /** Plain text of an article (redirects followed), capped; null when there is no such page. */
 export async function articleText(title) {
   return cached(`wkt|${title}`, 24 * 3600_000, async () => {
-    const r = await getJson('Wikipedia', `${API}?action=query&prop=extracts&explaintext=1&exsectionformat=plain&redirects=1&format=json&formatversion=2&titles=${encodeURIComponent(title)}`);
+    const r = await steady(() => getJson('Wikipedia', `${API}?action=query&prop=extracts&explaintext=1&exsectionformat=plain&redirects=1&format=json&formatversion=2&titles=${encodeURIComponent(title)}`));
     const p = r.query?.pages?.[0];
     if (!p || p.missing || !p.extract) return null;
     // stop before reference-only sections
@@ -96,7 +111,7 @@ export function tablesIn(html) {
 /** An article's data tables, which articleText leaves out: a standard's levels are often given only there. */
 export async function articleTables(title) {
   return cached(`wktab|${title}`, 24 * 3600_000, async () => {
-    const r = await getJson('Wikipedia', `${API}?action=parse&prop=text&redirects=1&format=json&formatversion=2&page=${encodeURIComponent(title)}`);
+    const r = await steady(() => getJson('Wikipedia', `${API}?action=parse&prop=text&redirects=1&format=json&formatversion=2&page=${encodeURIComponent(title)}`));
     return tablesIn(r.parse?.text ?? '');
   });
 }

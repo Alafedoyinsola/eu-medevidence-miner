@@ -263,7 +263,7 @@ async function neededTitles(question) {
     if (own || said.length) return [...new Set([own, ...said].filter(Boolean))].slice(0, 5);
   }
   const placed = placedThing(question);
-  if (placed && !isNested(question)) return [placed];
+  if (placed && selfPlaced(question) && !isNested(question)) return [placed];
   if (!isNested(question)) return [];
   const name = nameIn(question);
   const rest = keyWords(question.replace(name ?? '', ' ')).replace(/\b(?:man|woman|person|someone|act)\b/gi, ' ').replace(/[^\p{L}\p{N}\s-]/gu, ' ').replace(/\s+/g, ' ').trim();
