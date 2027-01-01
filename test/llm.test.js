@@ -197,6 +197,9 @@ test('a count most passages share is not overturned by one that counts different
   const say = (n) => ({ title: 'x', url: 'u', text: `She was a bowler. … She is one of only ${n} Test bowlers who made their debut after the age of thirty to take more than 100 wickets.` });
   const note = countNote(claim, [say('four'), say('five'), say('four')]);
   assert.match(note, /\[1\] and \[3\] give the count as four/); assert.match(note, /\[2\] says five/);
+  assert.doesNotMatch(note, /is True/);
+  // the subject's own article agrees: the count holds
+  assert.match(countNote(claim, [{ ...say('four'), title: 'Wikipedia: Ann Example' }, say('five'), say('four')]), /verdict on the count is True/);
   // no majority for the claim, or no count in it: nothing is said
   assert.equal(countNote(claim, [say('five'), say('four')]), '');
   assert.equal(countNote(claim, [say('five'), say('five')]), '');

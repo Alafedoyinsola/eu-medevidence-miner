@@ -342,7 +342,9 @@ export function countNote(claim, ev) {
     if (said.includes(n)) same.push(i + 1); else if (said.length) other.push({ k: i + 1, m: said[0] });
   });
   if (same.length < 2 || same.length <= other.length) return '';
-  return `\n\nCount check by this service: passages ${same.map((k) => `[${k}]`).join(' and ')} give the count as ${n}, as the claim does${other.length ? `; ${other.map((o) => `[${o.k}] says ${o.m}`).join(', ')}. The count is settled by the passages that agree: do not call the claim false over the odd one out, but say that it counts differently` : ''}.`;
+  // the subject's own article among those that agree decides it
+  const own = same.some((k) => ` ${words(claim).join(' ')} `.replace(/^ (?:the|an?) /, ' ').startsWith(` ${words(ev[k - 1].title.replace(/^Wikipedia: (?:The )?|\s*\(.*\)$/g, '')).join(' ')} `));
+  return `\n\nCount check by this service: passages ${same.map((k) => `[${k}]`).join(' and ')} give the count as ${n}, as the claim does${other.length ? `; ${other.map((o) => `[${o.k}] says ${o.m}`).join(', ')}. The count is settled by the passages that agree: ${own ? 'the verdict on the count is True, not Mixed or Mostly False' : 'do not call the claim false over the odd one out'}, and a last sentence says that the other article counts differently` : ''}.`;
 }
 
 export async function llmVerdict(claim, prior) {
