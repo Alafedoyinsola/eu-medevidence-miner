@@ -293,8 +293,8 @@ export async function llmRewrite(claim, result) {
       .replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '');
     const m = text.match(/\{[\s\S]*\}/);
     let reasoning;
-    try { reasoning = String(JSON.parse(m?.[0] ?? '').reasoning ?? '').trim(); } catch { return null; }
-    if (reasoning.length < 20 || reasoning.length > 900 || !agreesWith(result.verdict, reasoning)) return null;
+    try { reasoning = String(JSON.parse(m?.[0] ?? '').reasoning ?? '').trim(); } catch { throw new Error('unreadable rewrite'); }
+    if (reasoning.length < 20 || reasoning.length > 900 || !agreesWith(result.verdict, reasoning)) throw new Error('unusable rewrite');
     return reasoning;
   });
 }
@@ -328,6 +328,18 @@ export function settle(first, second) {
  * The model's verdict on `claim`, or null (no evidence, no usable reply, the model failing): the
  * caller then keeps its own answer. `prior` is the rule-based Unverified answer, passed on as context.
  */
+/** A reply that cannot be read is asked for once more; a second one is thrown, as a stored "nothing" would answer the claim for hours. */
+export async function readable(ask) {
+  const text = await ask([]);
+  const reply = parseReply(text);
+  if (reply) return { text, reply };
+  console.error(`verdict reply unreadable, asked again: ${clip(String(text).replace(/\s+/g, ' '), 160)}`);
+  const again = await ask([{ role: 'user', content: 'Reply again with the JSON object only, in the form asked for.' }]);
+  const second = parseReply(again);
+  if (!second) throw new Error('unreadable verdict twice');
+  return { text: again, reply: second };
+}
+
 const COUNTED = /\bone of (?:(?:only|just|the|exactly|a mere)\s+)*(two|three|four|five|six|seven|eight|nine|ten|\d{1,3})\b/i;
 /**
  * "One of four bowlers ...": which passages give that count in a sentence on the same thing, and which another.
@@ -358,14 +370,13 @@ export async function llmVerdict(claim, prior) {
     }
     const user = `Claim: ${claim}\n\nEvidence:\n${ev.length ? ev.map((e, i) => `[${i + 1}] ${e.title}\n${e.text}`).join('\n\n') : '(none found)'}${rankings(claim, ev)}${countNote(claim, ev)}`;
     const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }];
-    const text = await chat(messages);
-    let reply = parseReply(text);
+    const { text, reply: first } = await readable((more) => chat([...messages, ...more]));
+    let reply = first;
     // a verdict from memory can come out either way on another day: the passages are read once more
     if (reply?.general && reply.verdict !== 'Unverified' && ev.length) {
       const second = await chat([...messages, { role: 'assistant', content: text }, { role: 'user', content: AGAIN }], { timeoutMs: 12000 }).then(parseReply).catch(() => null);
       reply = settle(reply, second);
     }
-    if (!reply) return null;
     if (reply.verdict === 'Unverified') return { ...reply, sources: ev.map((e) => e.url).filter(Boolean).slice(0, 3) };
     const used = reply.cited.map((n) => ev[n - 1]).filter(Boolean);
     const sources = [...new Set((used.length ? used : ev).map((e) => e.url).filter(Boolean))].slice(0, 4);

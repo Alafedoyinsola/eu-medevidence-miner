@@ -218,3 +218,11 @@ test('a "too busy" reply is asked again, and is never taken for "nothing found"'
   const missing = { error: { code: 'missingtitle' } };
   assert.equal(await steady(async () => missing, [1]), missing);
 });
+
+test('an unreadable verdict is asked for again, and twice unreadable is an error, not an answer', async () => {
+  const { readable } = await import('../src/intents/llmverdict.js');
+  const good = '{"verdict": "True", "reasoning": "The claim is true, as the passage says.", "cited": [1]}';
+  let n = 0;
+  assert.equal((await readable(async () => (++n === 1 ? 'I think so' : good))).reply.verdict, 'True'); assert.equal(n, 2);
+  await assert.rejects(readable(async () => ''), /unreadable/);
+});
