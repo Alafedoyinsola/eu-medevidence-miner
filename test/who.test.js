@@ -98,3 +98,14 @@ test('a False from an article on something the claim does not name is read again
   assert.deepEqual(factual('planets orbit the Sun', ['Planet', 'Fictional planets of the Solar System', 'Mars in fiction']), ['Planet']);
   assert.equal(factual('Mars in science fiction', ['Mars in fiction']).length, 1);
 });
+
+test('a comparison of heights reads size rows and gets lengths in both units', async () => {
+  const { sizeClaim, sizeRows, unitNote } = await import('../src/intents/llmverdict.js');
+  const q = 'The Eiffel Tower is taller than the Statue of Liberty.';
+  assert.ok(sizeClaim(q)); assert.ok(!sizeClaim('Venus is hotter than Mercury.'));
+  const rows = sizeRows([['Feature | Imperial | Metric', 'Height of copper statue | 151 ft 1 in | 46 m', 'Foundation of pedestal (ground level) to tip of torch | 305 ft 1 in | 93 m', 'Index finger | 8 ft 1 in | 2.44 m', 'Weight | 225 t']]);
+  assert.match(rows, /^Table: Foundation of pedestal .* 93 m ; Height of copper statue/); assert.doesNotMatch(rows, /finger|Weight/);
+  const note = unitNote(q, [{ text: 'The tower is 330 metres (1,083 ft) tall.' }, { text: 'no figures here' }, { text: 'It is 305 feet tall and weighs 225 t over 400 m2.' }]);
+  assert.match(note, /\[1\] 330 metres = 1,083 ft; 1,083 ft = 330 m/); assert.match(note, /\[3\] 305 feet = 93 m\b/); assert.doesNotMatch(note, /\[2\]|400/);
+  assert.equal(unitNote('Venus is hotter than Mercury.', [{ text: '5 m' }]), '');
+});

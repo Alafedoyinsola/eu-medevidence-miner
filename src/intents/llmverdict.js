@@ -129,6 +129,31 @@ export function compared(claim) {
   return m ? [m[1], m[2]].map((x) => x.trim().replace(/^(?:an?|the)\s+/i, '').replace(PART, '').replace(/^./, (c) => c.toUpperCase())) : [];
 }
 
+const SIZED = /\b(?:taller|shorter|higher|lower|longer|deeper|wider)\b/i;
+/** A claim that one thing is taller or longer than another: settled by a length of each. */
+export const sizeClaim = (claim) => SIZED.test(claim) && compared(claim).length === 2;
+const LENGTH = /(?<![\d.,])(\d[\d,]*(?:\.\d+)?)[\s-]*(metres?|meters?|m|feet|foot|ft)\b(?![²³])/gi;
+/** A table's rows that give the size of the whole thing, those on its full height or length first. */
+export function sizeRows(tables, max = 3) {
+  const rank = (r) => (/\b(?:total|overall|full|ground level|tip|above ground|entire)\b/i.test(r) ? 2 : 0) + (/\b(?:height|length|tall|long|depth|width)\b/i.test(r) ? 1 : 0);
+  const rows = tables.flat().filter((r) => r.length < 200 && r.search(LENGTH) >= 0).map((r, i) => ({ r, i, n: rank(r) })).filter((x) => x.n).sort((a, b) => b.n - a.n || a.i - b.i).slice(0, max);
+  return rows.length ? `Table: ${rows.map((x) => x.r).join(' ; ')}` : '';
+}
+/** For such a claim: the lengths the passages state, each in metres and in feet, so that none has to be converted by the model. */
+export function unitNote(claim, ev) {
+  if (!sizeClaim(claim)) return '';
+  const say = (n) => (n >= 100 ? Math.round(n) : Math.round(n * 10) / 10).toLocaleString('en-US');
+  const lines = ev.map((e, i) => {
+    const seen = new Set();
+    for (const [all, n, u] of e.text.matchAll(LENGTH)) {
+      const v = Number(n.replace(/,/g, '')), metric = /^m/i.test(u);
+      if (v > 0 && seen.size < 6) seen.add(`${all.trim()} = ${metric ? `${say(v / 0.3048)} ft` : `${say(v * 0.3048)} m`}`);
+    }
+    return seen.size ? `[${i + 1}] ${[...seen].join('; ')}` : '';
+  }).filter(Boolean);
+  return lines.length ? `\n\nLengths in the passages, converted by this service (use these to give both things in the same unit; cite the thing's own article where it states the figure):\n${lines.join('\n')}` : '';
+}
+
 const stemOf = (w) => w.replace(/(?:ies|ing|ed|es|s)$/, '').slice(0, 7);
 /** How much of a claim's wording a text shares, from 0 to 1. */
 export function shared(claim, text) {
@@ -228,7 +253,8 @@ export async function wikipediaEvidence(claim, { query, lead = [], name = null, 
   // a claim with figures about something named in it: the article's tables may be the only place that states them
   const said = ` ${words(claim).join(' ')} `;
   const tables = await Promise.all(arts.map((a) => (/\d/.test(claim) && said.includes(` ${words(a.title.replace(/\s*\(.*\)$/, '')).join(' ')} `)
-    ? articleTables(a.title).then((t) => tableEvidence(t, claim)).catch(() => '') : '')));
+    ? articleTables(a.title).then((t) => tableEvidence(t, claim)).catch(() => '')
+    : !query && sizeClaim(claim) && pair.some((p) => words(p).join(' ') === words(a.title.replace(/\s*\(.*\)$/, '')).join(' ')) ? articleTables(a.title).then((t) => sizeRows(t)).catch(() => '') : '')));
   // a comparison ("taller than") is settled by each subject's measurement, whose sentences use other words
   const extra = DIMENSIONS.filter(([re]) => re.test(claim)).flatMap(([, ws]) => ws);
   return arts.map((a, k) => {
@@ -267,8 +293,8 @@ Rules:
 - When passages disagree on how many share a record, check each extra member against the claim's own threshold: someone with exactly 100 is not among those with "more than 100". A count the subject's own article states in the claim's terms stands unless a passage gives a figure that disproves it; then say that another article counts differently.
 - A claim about every, all, any or no member of a group is settled by one clear exception: if a passage, or certain general knowledge, shows that the thing normally does not hold or fails in well-known cases, the verdict is False, not Unverified and not Mixed. Name the exception, and say in which cases the claim does hold when a passage tells you.
 - A round figure holds when the exact one rounds to it at the precision the claim uses: 99.98 supports "100", 8,848.86 supports "8,849". Say True and give the exact figure; do not mark a claim down for ordinary rounding unless it says "exactly".
-- For a claim that compares two things, give the measurement of each with its unit, each cited to the passage that states it, and say plainly which is greater and by roughly how much. When the units differ, also give both in the same unit. Never write "the passage" or "according to the passage": state the fact and cite it.
-- Give every figure in the units its passage states. Never convert a unit yourself or print a converted figure no passage gives; when the units differ, compare them in words ("several times higher").
+- For a claim that compares two things, give the measurement of each with its unit, each cited to the passage that states it, and say plainly which is greater and by roughly how much. When the units differ and a converted figure is given, give both in the same unit. Never write "the passage" or "according to the passage": state the fact and cite it.
+- Give every figure in the units its passage states. Never convert a unit yourself: print a converted figure only when a passage or this service's list of converted lengths gives it; otherwise, when the units differ, compare them in words ("several times higher").
 - When two or more passages state the settling fact, cite each of them.
 - A thing said to be released that bears a person's or a band's name is the work of that name (a self-titled album) when a passage describes one: judge the claim on that work, and give its own date and label.
 - Never say that something did not happen, or that there is no evidence of it, only because the passages do not mention it.
@@ -396,7 +422,7 @@ export async function llmVerdict(claim, prior) {
     if (prior?.reasoning && !/could not be read/i.test(prior.reasoning)) {
       ev.push({ title: 'Checks of official registers and PubMed by this service', url: prior.sources?.[0], text: clip(prior.reasoning, 900) });
     }
-    const user = `Claim: ${claim}\n\nEvidence:\n${ev.length ? ev.map((e, i) => `[${i + 1}] ${e.title}\n${e.text}`).join('\n\n') : '(none found)'}${rankings(claim, ev)}${countNote(claim, ev)}`;
+    const user = `Claim: ${claim}\n\nEvidence:\n${ev.length ? ev.map((e, i) => `[${i + 1}] ${e.title}\n${e.text}`).join('\n\n') : '(none found)'}${rankings(claim, ev)}${countNote(claim, ev)}${unitNote(claim, ev)}`;
     const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }];
     const { text, reply: first } = await readable((more) => chat([...messages, ...more]));
     let reply = first;
