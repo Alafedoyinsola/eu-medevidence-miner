@@ -29,7 +29,7 @@ if (!raw) throw new Error('MINER_KEY is not set');
 const miner = privateKeyToAccount(raw.startsWith('0x') ? raw : `0x${raw}`);
 const pub = createPublicClient({ chain: sepolia, transport: http(RPC) });
 const erc20 = parseAbi(['function mint(address,uint256)', 'function approve(address,uint256) returns (bool)', 'function balanceOf(address) view returns (uint256)', 'function allowance(address,address) view returns (uint256)']);
-const diamond = parseAbi(['function registerMiner(string,bytes32,address,uint256,string[]) returns (uint256)', 'function updateMiner(uint256,string,bytes32,address,uint256,string[]) returns (uint256)', 'function quoteMinerBond(uint256) view returns (uint256)']);
+const diamond = parseAbi(['function registerMiner(string,bytes32,address,uint256,string[]) returns (uint256)', 'function updateMiner(uint256,string,bytes32,address,uint256,string[]) returns (uint256)', 'function quoteMinerBond(uint256) view returns (uint256,uint256)', 'function minerBondOf(address) view returns (uint256,uint256,uint256)']);
 
 async function send(label, req) {
   const sim = await pub.simulateContract({ ...req, account: miner });
@@ -47,7 +47,8 @@ async function state() {
     pub.getBalance({ address: miner.address }),
     pub.readContract({ address: USDC, abi: erc20, functionName: 'balanceOf', args: [miner.address] }),
     pub.readContract({ address: USDC, abi: erc20, functionName: 'allowance', args: [miner.address, DIAMOND] }),
-    pub.readContract({ address: DIAMOND, abi: diamond, functionName: 'quoteMinerBond', args: [BigInt(INTENTS.length)] }),
+    // one bond covers all registrations of a wallet: a new one pays only what that bond is short of
+    pub.readContract({ address: DIAMOND, abi: diamond, functionName: 'minerBondOf', args: [miner.address] }).then(async ([n, usd]) => { const [total] = await pub.readContract({ address: DIAMOND, abi: diamond, functionName: 'quoteMinerBond', args: [n + BigInt(INTENTS.length)] }); return total > usd ? total - usd : 0n; }),
   ]);
   return { eth, usdc, allowance, bond };
 }
@@ -60,7 +61,7 @@ const before = await state();
 console.log(JSON.stringify({ phase: process.env.PHASE, intents: INTENTS, before: show(before) }));
 
 if (process.env.PHASE === 'prep') {
-  const need = before.bond + 500_000n;
+  const need = before.bond;
   if (before.usdc < need) await send('mint test USDC', { address: USDC, abi: erc20, functionName: 'mint', args: [miner.address, need] });
   if (before.allowance < before.bond) await send('approve bond', { address: USDC, abi: erc20, functionName: 'approve', args: [DIAMOND, need] });
 } else if (process.env.PHASE === 'register' || process.env.PHASE === 'update') {

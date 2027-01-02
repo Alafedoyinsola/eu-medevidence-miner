@@ -18,6 +18,7 @@ import { EUDRACT_RE, eudractAnswer } from './eudractlookup.js';
 import { asksForEvidence, asksForFigures, broadHealthSubject, describeLiterature, healthQuestion, literature, onSubject, summarise, topicOf } from './literature.js';
 import { chat, llmEnabled, llmModel } from '../sources/llm.js';
 import { citationAnswer, quotedPaper } from './citation.js';
+import { catalogueAnswer, catalogueAsked } from './catalogue.js';
 import { namedPaper, paperAnswer } from './paperlookup.js';
 import { backgroundAnswer } from './background.js';
 import { geneAnswer } from './genelookup.js';
@@ -88,6 +89,12 @@ async function runResearch(input) {
   const named = await namedTrialAnswer(question).catch((err) => { console.error(`named trial answer failed: ${err.message}`); return null; });
   if (named) return named;
   // which journal, year or authors a named paper has: from its bibliographic record
+  // what one catalogue of citations records about a paper is read from that catalogue
+  if (catalogueAsked(question)) {
+    const named = namedPaper(question);
+    const entry = await catalogueAnswer(question, named?.doi || named?.pmid ? named : await quotedPaper(question).catch(() => null)).catch(() => null);
+    if (entry) return entry;
+  }
   const cite = await citationAnswer(question).catch(() => null);
   if (cite) return cite;
   // one paper named by its quoted title:

@@ -1,6 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { designOf, namedPaper } from '../src/intents/paperlookup.js';
+import { catalogueAsked, sayEntry } from '../src/intents/catalogue.js';
+
+test('a question about a catalogue entry is answered from that entry', () => {
+  const row = { id: 'doi:10.1/x omid:br/1', title: 'A Study', author: 'Diaz, Ana [omid:ra/1]; Loon, Peter [orcid:0000 omid:ra/2]; Sato, D [omid:ra/3]', pub_date: '1999', venue: 'J Test [issn:1]', page: '1-2', type: 'journal article' };
+  const many = sayEntry('how many semicolon-separated author entries does the 2024-04-06 release of OpenCitations Meta list?', row, '2027-01-02');
+  assert.match(many.answer, /^3\. OpenCitations Meta lists 3 author entries.*Diaz, Ana; Loon, Peter; Sato, D\./);
+  assert.match(many.answer, /2024-04-06 release file itself was not opened/);
+  assert.match(sayEntry('What author name is written before the bracketed identifiers in the first author entry?', row).answer, /^The first author entry in OpenCitations Meta is "Diaz, Ana"/);
+  assert.match(sayEntry('Which venue does it give?', row).answer, /venue: J Test\./);
+  assert.equal(sayEntry('how many authors?', undefined), null);
+  assert.ok(catalogueAsked("OpenCitations Meta's 2024-04-06 release")); assert.ok(!catalogueAsked('open access citations'));
+});
 
 test('a paper named by author, PMID or DOI is recognised, a sponsor is not', () => {
   const n = namedPaper('Was the NEJM hydroxychloroquine study of hospitalised patients by Geleris randomised?');
