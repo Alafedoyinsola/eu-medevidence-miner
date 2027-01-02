@@ -137,3 +137,37 @@ export async function pubchemCheck(claim) {
   const reasoning = `${lead} ${record}`;
   return { claim, verdict, brief: clip(`${verdict}: PubChem, ${c.title}`, 80), answer: `${verdict}. ${reasoning}`, reasoning, sources: [c.url], noRewrite: true };
 }
+
+export const metalFirst = (f) => String(f ?? '').replace(/^((?:Cl|Br|F|I|H)\d*)((?:Li|Na|K|Rb|Cs|Mg|Ca|Sr|Ba|Zn|Fe|Cu|Ag|Al)\d*)$/, '$2$1');
+const PROPERTY = /\b(?:molecular formula|chemical formula|molecular weight|molecular mass|molar mass|monoisotopic mass|exact mass|iupac name|inchi ?key|cas (?:registry )?(?:number|no\.?|rn))\b/i;
+/** "What is the molar mass of caffeine?": the value asked for, first. Null for anything but one compound's own property. */
+export async function compoundAnswer(question) {
+  if (!PROPERTY.test(question) || /\b(?:trials?|stud(?:y|ies)|papers?|articles?|compare|difference|versus|vs\.?|why|how (?:do|does|can|to))\b/i.test(question)) return null;
+  if (/\b(?:of|for)\s+[\w-]+(?:\s*,\s*[\w-]+)*,?\s+(?:and|or)\s+(?!(?:its?|the|what|cas|iupac|molar|molecular|inchi)\b)[a-z]/i.test(question)) return null;
+  const { cid, names } = pubchemSubjects(question);
+  let c = cid ? await pubchemCompound(cid).catch(() => null) : null;
+  for (const n of c ? [] : names) {
+    const id = await pubchemCid(n).catch(() => null);
+    c = id ? await pubchemCompound(id).catch(() => null) : null;
+    if (c) break;
+  }
+  if (!c) return null;
+  const title = (c.title[0].toUpperCase() + c.title.slice(1)).replace(/,\s*\([^)]*\)-?$/, '');
+  // PubChem sorts a salt's elements by letter (ClNa); it is written metal first
+  c = { ...c, formula: metalFirst(c.formula) };
+  const asked = [
+    /\b(?:molecular weight|molecular mass|molar mass)\b/i.test(question) && c.weight != null ? `a molar mass (molecular weight) of ${fmtMass(c.weight)} g/mol` : null,
+    /\b(?:molecular|chemical) formula\b/i.test(question) && c.formula ? `the molecular formula ${c.formula}` : null,
+    /\b(?:monoisotopic|exact) mass\b/i.test(question) && c.exactMass != null ? `an exact (monoisotopic) mass of ${fmtMass(c.exactMass)} Da` : null,
+    /\bcas\b/i.test(question) && c.cas ? `the CAS number ${c.cas}` : null,
+    /\biupac\b/i.test(question) && c.iupac ? `the IUPAC name ${c.iupac}` : null,
+    /\binchi ?key\b/i.test(question) && c.inchiKey ? `the InChIKey ${c.inchiKey}` : null,
+  ].filter(Boolean);
+  if (!asked.length) return null;
+  const more = [c.formula && !/formula/i.test(question) ? `formula ${c.formula}` : null, c.weight != null && !/molar mass|molecular (?:weight|mass)/i.test(question) ? `molar mass ${fmtMass(c.weight)} g/mol` : null, c.cas && !/\bcas\b/i.test(question) ? `CAS number ${c.cas}` : null].filter(Boolean);
+  const said = asked.length > 1 ? `${asked.slice(0, -1).join(', ')} and ${asked.at(-1)}` : asked[0];
+  return {
+    answer: `${title} has ${said} [1].${more.length ? ` The same record gives ${more.join(' and ')} [1].` : ''} Source: [1] PubChem, NIH National Library of Medicine, CID ${c.cid} (${c.url}), read live.`,
+    brief: clip(`${title}: ${asked[0].replace(/^(?:an?|the) /, '')}`, 80), source_count: 1, sources: [c.url],
+  };
+}

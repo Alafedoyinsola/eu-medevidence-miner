@@ -17,6 +17,13 @@ export function pubchemCid(name) {
 }
 
 /** A compound's computed properties and synonyms, or null when the CID does not exist. */
+/** The CAS number most depositors give, from PubChem's own CAS section; null when it has none. */
+export function commonCas(view) {
+  const seen = {};
+  for (const [, n] of JSON.stringify(view ?? {}).matchAll(/"String":"(\d{2,7}-\d{2}-\d)"/g)) seen[n] = (seen[n] ?? 0) + 1;
+  return Object.entries(seen).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
 export function pubchemCompound(cid) {
   return cached(`pubchem|cid|${cid}`, DAY, async () => {
     const props = await getJson('PubChem', `${BASE}/compound/cid/${cid}/property/${PROPS}/JSON`, { allow404: true });
@@ -24,6 +31,9 @@ export function pubchemCompound(cid) {
     if (!p) return null;
     const syn = await getJson('PubChem', `${BASE}/compound/cid/${cid}/synonyms/JSON`, { allow404: true }).catch(() => null);
     const synonyms = syn?.InformationList?.Information?.[0]?.Synonym ?? [];
+    // a compound can list several: the first synonym is not always the usual one (ibuprofen)
+    const listed = synonyms.filter((s) => /^\d{2,7}-\d{2}-\d$/.test(s));
+    const view = listed.length > 1 ? await getJson('PubChem', `${BASE.replace('/rest/pug', '/rest/pug_view')}/data/compound/${cid}/JSON?heading=CAS`, { allow404: true }).catch(() => null) : null;
     return {
       cid: Number(p.CID),
       title: p.Title ?? null,
@@ -37,7 +47,7 @@ export function pubchemCompound(cid) {
       acceptors: p.HBondAcceptorCount ?? null,
       tpsa: p.TPSA ?? null,
       charge: p.Charge ?? null,
-      cas: synonyms.find((s) => /^\d{2,7}-\d{2}-\d$/.test(s)) ?? null,
+      cas: commonCas(view) ?? listed[0] ?? null,
       synonyms: synonyms.slice(0, 200),
       url: `https://pubchem.ncbi.nlm.nih.gov/compound/${p.CID}`,
     };

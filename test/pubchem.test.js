@@ -37,3 +37,13 @@ test('compound names and CIDs are read from the text', () => {
   assert.deepEqual(pubchemSubjects('PubChem CID 2244 is ibuprofen.'), { cid: 2244, names: ['ibuprofen'] });
   assert.deepEqual(pubchemSubjects('What is the CAS number of metformin according to PubChem?').names, ['metformin']);
 });
+
+test('the usual CAS number and a salt written metal first; other questions are left alone', async () => {
+  const { commonCas } = await import('../src/sources/pubchem.js');
+  const { compoundAnswer, metalFirst } = await import('../src/intents/pubchemcheck.js');
+  const row = (s) => ({ StringWithMarkup: [{ String: s }] });
+  assert.equal(commonCas({ a: [row('58560-75-1'), row('15687-27-1'), row('15687-27-1')] }), '15687-27-1');
+  assert.equal(commonCas(null), null);
+  assert.equal(metalFirst('ClNa'), 'NaCl'); assert.equal(metalFirst('Cl2Mg'), 'MgCl2'); assert.equal(metalFirst('C8H10N4O2'), 'C8H10N4O2'); assert.equal(metalFirst('H2O'), 'H2O');
+  for (const q of ['Compare the molar mass of water and ethanol', 'What is the molar mass of water and ethanol?', 'How many trials report the molecular weight of heparin?', 'What is the capital of Australia?']) assert.equal(await compoundAnswer(q), null);
+});

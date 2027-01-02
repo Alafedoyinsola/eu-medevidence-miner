@@ -18,6 +18,7 @@ import { EUDRACT_RE, eudractAnswer } from './eudractlookup.js';
 import { asksForEvidence, asksForFigures, broadHealthSubject, describeLiterature, healthQuestion, literature, onSubject, summarise, topicOf } from './literature.js';
 import { chat, llmEnabled, llmModel } from '../sources/llm.js';
 import { citationAnswer, quotedPaper } from './citation.js';
+import { compoundAnswer } from './pubchemcheck.js';
 import { catalogueAnswer, catalogueAsked } from './catalogue.js';
 import { namedPaper, paperAnswer } from './paperlookup.js';
 import { backgroundAnswer } from './background.js';
@@ -74,6 +75,9 @@ async function runResearch(input) {
   // a named human gene: from its HGNC, NCBI Gene and UniProt records
   const gene = await geneAnswer(question).catch((err) => { console.error(`gene lookup failed: ${err.message}`); return null; });
   if (gene) return gene;
+  // a compound's formula, molar mass or CAS number: from its PubChem record, not from trials of it
+  const compound = await compoundAnswer(question).catch((err) => { console.error(`PubChem lookup failed: ${err.message}`); return null; });
+  if (compound) { console.log(JSON.stringify({ rq: clip(question, 600), brief: compound.brief, sources: 1 })); return compound; }
   // the current FIFA ranking changes every few weeks: read from its table, not from article text
   const site = await gsqAnswer(question).catch((err) => { console.error('Queensland record not read:', err.message); return null; });
   if (site) return site;
