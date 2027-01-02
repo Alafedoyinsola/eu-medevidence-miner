@@ -129,6 +129,8 @@ export function compared(claim) {
   return m ? [m[1], m[2]].map((x) => x.trim().replace(/^(?:an?|the)\s+/i, '').replace(PART, '').replace(/^./, (c) => c.toUpperCase())) : [];
 }
 
+/** Whether an article is on one of the two things a claim compares: it is never there by chance. */
+export const ownArticle = (claim, title) => { const t = words(title.replace(/^Wikipedia: |\s*\(.*\)$/g, '')).join(' '); return compared(claim).some((p) => words(p).join(' ') === t); };
 const SIZED = /\b(?:taller|shorter|higher|lower|longer|deeper|wider)\b/i;
 /** A claim that one thing is taller or longer than another: settled by a length of each. */
 export const sizeClaim = (claim) => SIZED.test(claim) && compared(claim).length === 2;
@@ -417,7 +419,7 @@ export async function llmVerdict(claim, prior) {
   return cached(`llm|${claim}`, 6 * 3600_000, async () => {
     const [figures, tax, wiki, myths] = await Promise.all([whoFigures(claim).catch(() => []), irsEvidence(claim).catch((err) => { console.error('IRS page not read:', err.message); return []; }), wikipediaEvidence(claim).catch(() => []), misconceptions().then((l) => nearMyths(claim, l)).catch(() => [])]);
     // an article that shares hardly a word with the claim was found by chance
-    const ev = [...tax, ...figures, ...myths, ...wiki.filter((e) => shared(claim, `${e.title} ${e.text}`) >= 0.34).slice(0, 4)];
+    const ev = [...tax, ...figures, ...myths, ...wiki.filter((e) => shared(claim, `${e.title} ${e.text}`) >= 0.34 || ownArticle(claim, e.title)).slice(0, 4)];
     // what the register / review checks found is evidence too ("no EMA record for X" is a finding)
     if (prior?.reasoning && !/could not be read/i.test(prior.reasoning)) {
       ev.push({ title: 'Checks of official registers and PubMed by this service', url: prior.sources?.[0], text: clip(prior.reasoning, 900) });
