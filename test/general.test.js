@@ -71,3 +71,15 @@ test('a release verdict does not claim that nothing else was released', async ()
   const other = 'The claim is false. No evidence links vaccines to autism.';
   assert.equal(withoutAbsence('Vaccines cause autism.', other), other);
 });
+
+test('an everyday question is not answered with trials, and the brief gives the answer', async () => {
+  const { answerBrief, everyday } = await import('../src/intents/trials.js');
+  const no = { health: false, trialQuestion: false, wantsEvidence: false };
+  assert.equal(everyday('What is the chemical symbol for gold?', no), true);
+  assert.equal(everyday('In which year did the Titanic sink?', no), true);
+  for (const q of ['gold', 'psoriasis in Germany', 'Which drugs treat gout?']) assert.equal(everyday(q, no), false);
+  assert.equal(everyday('What is gout?', { ...no, health: true }), false);
+  assert.equal(everyday('Which trials test gold?', { ...no, trialQuestion: true }), false);
+  assert.equal(answerBrief('The largest moon of Jupiter is Ganymede [1][2]. The moons are listed [2].'), 'The largest moon of Jupiter is Ganymede.');
+  assert.ok(answerBrief("Titan's atmosphere is mostly nitrogen, about 94.2% of its lower atmosphere [1]. Sources: [1] x").startsWith("Titan's atmosphere is mostly nitrogen, about 94.2%"));
+});

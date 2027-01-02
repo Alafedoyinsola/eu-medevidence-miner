@@ -42,6 +42,17 @@ function line(t) {
   return `${t.id} "${clip(t.short_title && t.short_title.length > 8 ? `${t.short_title}: ${t.title}` : t.title, 110)}" (${bits.join('; ')})`;
 }
 
+/** The brief of a written answer: its first sentence, which says what was asked, not the question again. */
+export function answerBrief(text) {
+  const plain = String(text ?? '').replace(/\s*(?:\[\d+\](?:\s*(?:,|and)\s*(?=\[))?)+/g, '').replace(/\*\*/g, '').trim();
+  const first = plain.match(/^.*?[^\s.]{3,}[.!?](?=\s+[A-Z"“(]|$)/s)?.[0] ?? plain;
+  return clip(first.replace(/\s+/g, ' '), 80);
+}
+
+/** An everyday question ("the chemical symbol for gold"): answered as such, though a register holds trials that name its words. */
+export const everyday = (question, { health, trialQuestion, wantsEvidence }) => !health && !trialQuestion && !wantsEvidence
+  && /^\s*(?:in|on|at|for|to|from|by)?\s*(?:what|which|who|whose|whom|when|where|why|how)\b|^\s*(?:is|are|was|were|does|do|did|can)\b[^?]*\?\s*$/i.test(question) && !/\b(?:treat\w*|patients?|drugs?|medicines?|therap\w*|diseases?)\b/i.test(question);
+
 async function runResearch(input) {
   const question = String(input.question ?? input.query ?? input.q ?? '').trim();
   if (!question) throw new InputError('question is required');
@@ -77,7 +88,7 @@ async function runResearch(input) {
   if (gene) return gene;
   // a compound's formula, molar mass or CAS number: from its PubChem record, not from trials of it
   const compound = await compoundAnswer(question).catch((err) => { console.error(`PubChem lookup failed: ${err.message}`); return null; });
-  if (compound) { console.log(JSON.stringify({ rq: clip(question, 600), brief: compound.brief, sources: 1 })); return compound; }
+  if (compound) return compound;
   // the current FIFA ranking changes every few weeks: read from its table, not from article text
   const site = await gsqAnswer(question).catch((err) => { console.error('Queensland record not read:', err.message); return null; });
   if (site) return site;
@@ -111,7 +122,7 @@ async function runResearch(input) {
   // "Who discovered the structure of insulin, and when?": history, not evidence, even on a health subject
   if (HISTORY.test(question) && !/\b(?:trials?|recruit\w*|enrol\w*|sponsor\w*|evidence|meta-?analys\w*|pmids?)\b/i.test(question)) {
     const past = await backgroundAnswer(question, []).catch(() => null);
-    if (past?.modelWritten) return { answer: past.text, brief: clip(`wiki+ans ${past.sources.length}: ${question}`, 80), source_count: past.sources.length, sources: past.sources, parsed: null, as_of: new Date().toISOString().slice(0, 10), ctis: null, isrctn: null };
+    if (past?.modelWritten) return { answer: past.text, brief: answerBrief(past.text), source_count: past.sources.length, sources: past.sources, parsed: null, as_of: new Date().toISOString().slice(0, 10), ctis: null, isrctn: null };
   }
   const q = parseTrialQuestion(topicOf(question));
   // places or phases but no condition: a question about the registers themselves
@@ -179,12 +190,12 @@ async function runResearch(input) {
   const reviews = broad ? await healthReviewsFor(broad).catch(() => []) : [];
   const studies = reviews.length > 1 ? reviews : [...guides, ...reviews, ...(lit?.articles ?? [])];
   const pubmed = studies.slice(0, guides.length ? 5 : 4).map((a) => ({ title: `PubMed ${a.year}: ${a.title}`, url: a.url, text: clip(a.abstract || a.conclusion, 1800), paper: true }));
-  if (!trialQuestion && (overview || (!inRegisters && (!L || !health)))) {
+  if (!trialQuestion && (overview || everyday(question, { health, trialQuestion, wantsEvidence }) || (!inRegisters && (!L || !health)))) {
     const unread = [];
     const bg = await backgroundAnswer(question, unread, pubmed).catch(() => null);
     if (bg && (bg.modelWritten || !overview || (!L && !inRegisters))) {
       if (noPubMed) bg.text += ' PubMed could not be read just now, so published trials and reviews are not covered.';
-      const brief = clip(`${bg.papers ? 'papers+' : ''}wiki${bg.modelWritten ? '+ans' : ''} ${bg.sources.length}: ${question}`, 80);
+      const brief = bg.modelWritten ? answerBrief(bg.text) : clip(`${bg.papers ? 'papers+' : ''}wiki ${bg.sources.length}: ${question}`, 80);
       return {
         answer: bg.papers ? bg.text : `${bg.text} ${health && wantsEvidence && registersRead.length ? `No clinical trial matching this question is registered in ${registersRead.join(' or ')} as of ${today}.` : ''}`.trim(),
         brief, source_count: bg.sources.length, sources: bg.sources, parsed: q, as_of: today, ctis: null, isrctn: null,
